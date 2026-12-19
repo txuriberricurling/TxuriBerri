@@ -1,20 +1,17 @@
 // ============================================================
 //  CONFIGURACIÓN — App C.H. Txuri-Berri
-//  Es el único archivo que hay que rellenar antes de subir a GitHub.
 // ============================================================
 export const CONFIG = {
-  // 1) Bloque firebaseConfig de Firebase (Configuración del proyecto › Tus apps › App web).
-  //    Mientras apiKey ponga "PEGAR_AQUI" la app funciona en MODO PRUEBA (nada se guarda).
   firebase: {
-    apiKey: "PEGAR_AQUI",
-    authDomain: "",
-    projectId: "",
-    storageBucket: "",
-    messagingSenderId: "",
-    appId: ""
+    apiKey: "AIzaSyCXofOhm07weYg7gwKhSnY1DbfmYdvnkoM",
+    authDomain: "txuri-berri.firebaseapp.com",
+    projectId: "txuri-berri",
+    storageBucket: "txuri-berri.firebasestorage.app",
+    messagingSenderId: "919175396720",
+    appId: "1:919175396720:web:0d07dda9e4649f2b09a3b5"
   },
-  // 2) URL de la implementación del Apps Script (termina en /exec).
-  scriptUrl: "",
-  // 3) Cuenta del club: administrador principal (debe coincidir con firestore.rules y Code.gs).
+  // URL de la implementación del Apps Script (termina en /exec). Pégala aquí tras el paso 4.
+  scriptUrl: "https://script.google.com/macros/s/AKfycbyv0iA683aNv0Ldj3C6FbHD4LrVm0yO_NmsTixopzgOtCQ_i-LQq3vPzr78gdQheS0g/exec",
+  // Cuenta del club: administrador principal
   adminPrincipal: "txuriberri.curling@gmail.com"
 };
