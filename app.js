@@ -75,7 +75,7 @@ const CFG_DEF = () => ({
     ['Adelantos de jugadores', NI, NI, NI],
     ['Otros ingresos', 'Otros ingresos', 'Otros ingresos', 'Otros ingresos']].map(([n, pmd, kir, gv]) => ({ n, pmd, kir, gv, activo: true })),
   monedas: ['EUR', 'CHF', 'CZK', 'DKK', 'SEK', 'USD', 'CAD'],
-  conc: { dias: 10, tol: 0.02 },
+  conc: { dias: 15, tol: 0.02, m15: true },
   mem: {
     agr: ['Federación Guipuzcoana de Deportes de Invierno', 'Federación Vasca de Deportes de Invierno', 'Patronato Municipal de Deportes, Donostia', 'Servicio de Deportes de la Diputación Foral de Guipúzcoa', 'Departamento de Educación, Política Lingüística y Cultura del Gobierno Vasco'],
     titD: 'MEMORIA {periodo} CURLING', titE: 'MEMORIA ECONÓMICA {periodo}',
@@ -129,6 +129,7 @@ async function cargarInterna() {
   if (cfg) { const d = CFG_DEF(); CFG = { ...d, ...cfg.cfg, mem: { ...d.mem, ...(cfg.cfg?.mem || {}) } }; CLUB = { ...CLUB_DEF(), ...cfg.club } }
   else if (esAdmin()) await guardarCfg();
   migrarAdel();
+  if (!CFG.conc.m15) { const c = CFG.conc.dias === 10; CFG.conc.m15 = true; if (c) { CFG.conc.dias = 15; if (esAdmin()) guardarCfg('Margen de conciliación: ±15 días').catch(() => { }) } }
   ACT = a; REG = r; MED = m; USR = u; PERS = p;
   PRES = {}; pr.forEach(d => Object.assign(PRES, d.acts || {}));
   CUO = {}; cu.forEach(d => CUO[d.id] = d.pagos || {});
@@ -235,20 +236,20 @@ function initZoom(k) {
 
 // ===== exportar =====
 const tdn = (v, extra = '') => `<td class="n" data-t="n" data-v="${r2(v || 0)}" data-z="#,##0.00 €" ${extra}>${eur(v)}</td>`;
-function exportarExcel(nombre, hojas) {
+function exportarExcel(nombre, hojas, fuente) {
   const wb = XLSX.utils.book_new(); const usados = new Set();
-  const tablas = hojas || [...$('zin').querySelectorAll('table')].map((t, i) => [t.dataset.hoja || ('Hoja ' + (i + 1)), t]);
+  const tablas = hojas || [...(fuente || $('zin')).querySelectorAll('table')].map((t, i) => [t.dataset.hoja || ('Hoja ' + (i + 1)), t]);
   tablas.forEach(([n, t]) => { let nm = n.replace(/[\\\/?*\[\]:]/g, '').slice(0, 31) || 'Hoja'; let k = 2; while (usados.has(nm)) nm = nm.slice(0, 28) + ' ' + k++; usados.add(nm); XLSX.utils.book_append_sheet(wb, XLSX.utils.table_to_sheet(t), nm) });
   XLSX.writeFile(wb, nombre.replace(/[^\w\- ]+/g, '_') + '.xlsx');
 }
-async function exportarPDF(nombre, horizontal) {
-  const z = document.createElement('div'); z.className = 'export'; z.innerHTML = $('zin').innerHTML; if (horizontal) z.style.width = '1080px';
+async function exportarPDF(nombre, horizontal, fuente) {
+  const z = document.createElement('div'); z.className = 'export'; z.innerHTML = (fuente || $('zin')).innerHTML; if (horizontal) z.style.width = '1080px';
   z.querySelectorAll('[contenteditable]').forEach(e => e.removeAttribute('contenteditable'));
   z.querySelectorAll('button,.cerrada,.seg').forEach(e => e.remove());
   toast('Generando PDF…');
   try {
     const logo = await logoData();
-    await html2pdf().set({ margin: [24, 8, 22, 8], filename: nombre.replace(/[^\w\- ]+/g, '_') + '.pdf', image: { type: 'jpeg', quality: .95 }, html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff' }, jsPDF: { unit: 'mm', format: 'a4', orientation: horizontal ? 'landscape' : 'portrait' }, pagebreak: { mode: ['css', 'legacy'], avoid: ['tr', '.item', '.barrow'] } })
+    await html2pdf().set({ margin: [24, 8, 22, 8], filename: nombre.replace(/[^\w\- ]+/g, '_') + '.pdf', image: { type: 'jpeg', quality: .95 }, html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff', scrollX: 0, scrollY: 0 }, jsPDF: { unit: 'mm', format: 'a4', orientation: horizontal ? 'landscape' : 'portrait' }, pagebreak: { mode: ['css', 'legacy'], avoid: ['tr', '.item', '.barrow'] } })
       .from(z).toPdf().get('pdf').then(pdf => {
         const n = pdf.internal.getNumberOfPages(), W = pdf.internal.pageSize.getWidth(), H = pdf.internal.pageSize.getHeight();
         const pie = [CLUB.nombre, CLUB.dir, CLUB.cp, [CLUB.tel ? 'Tfno. ' + CLUB.tel : '', CLUB.email ? 'E-mail: ' + CLUB.email : ''].filter(Boolean).join(' - ')].filter(Boolean);
@@ -264,11 +265,111 @@ async function exportarPDF(nombre, horizontal) {
       }).save();
   } catch (e) { toast('No se pudo generar el PDF: ' + e.message) }
 }
+// HTML autónomo (se abre en cualquier navegador, sin la app)
+function exportarHTML(nombre, fuente) {
+  const css = `body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#1b2430;max-width:1100px;margin:0 auto;padding:16px;font-size:13px}
+.cab{display:flex;gap:12px;align-items:center;border-bottom:3px solid #1f4e9c;padding-bottom:10px;margin-bottom:12px}.cab img{width:52px;border-radius:8px}.cab b{display:block;font-size:18px;color:#1f4e9c}
+.aviso{color:#5f6b7a;font-size:12px}h3{color:#1f4e9c;margin:18px 0 6px;font-size:15px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:10px 0}.kpis div{border:1px solid #d9dee8;border-radius:10px;padding:8px;text-align:center}.kpis b{display:block;font-size:18px}.kpis small{color:#5f6b7a;font-size:11px}
+table{border-collapse:collapse;width:100%;margin-bottom:8px}th,td{border-bottom:1px solid #e3e7ee;padding:5px 6px;text-align:left;vertical-align:top}th{background:#e7edf7;font-size:11px;color:#3a4656}.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}tr.tot td{font-weight:700;border-top:2px solid #1b2430}
+footer{margin-top:24px;border-top:1px solid #d9dee8;padding-top:8px;text-align:center;color:#3c4655;font-size:11px}@media print{body{padding:0}}`;
+  const z = document.createElement('div'); z.innerHTML = fuente.innerHTML; z.querySelectorAll('button,.seg').forEach(e => e.remove());
+  const pie = [CLUB.nombre, CLUB.dir, CLUB.cp, [CLUB.tel ? 'Tfno. ' + CLUB.tel : '', CLUB.email ? 'E-mail: ' + CLUB.email : ''].filter(Boolean).join(' - ')].filter(Boolean).map(esc).join('<br>');
+  const html = `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(nombre)}</title><style>${css}</style></head><body>${z.innerHTML}<footer>${pie}</footer></body></html>`;
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([html], { type: 'text/html' })); a.download = nombre.replace(/[^\w\- ]+/g, '_') + '.html'; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove() }, 2000);
+}
+// tabla para informes: celdas texto o número (importe)
+const tablaInf = (hoja, cols, filas, tot = true) => filas.length ? `<table data-hoja="${esc(hoja)}"><tr>${cols.map((c, i) => `<th${i === cols.length - 1 ? ' class="n"' : ''}>${esc(c)}</th>`).join('')}</tr>${filas.map(f => `<tr>${f.map(v => typeof v === 'number' ? tdn(v) : `<td>${esc(v ?? '')}</td>`).join('')}</tr>`).join('')}${tot ? `<tr class="tot"><td colspan="${cols.length - 1}">Total (${filas.length})</td>${tdn(r2(filas.reduce((s, f) => s + (f.at(-1) || 0), 0)))}</tr>` : ''}</table>` : '<p class="aviso">Ninguno.</p>';
+function mostrarInforme(caja, nombre, html) {
+  caja.innerHTML = zoomUI(`<div class="rep">${html}</div>`, '<button class="btn peq" id="bIPDF">PDF</button><button class="btn peq sec" id="bIHTML">HTML</button><button class="btn peq verde" id="bIXLS">Excel</button>');
+  initZoom('conc'); $('bIPDF').onclick = () => exportarPDF(nombre, true); $('bIHTML').onclick = () => exportarHTML(nombre, $('zin')); $('bIXLS').onclick = () => exportarExcel(nombre);
+  caja.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
 let _logo = null;
 async function logoData() { if (_logo) return _logo; try { const img = new Image(); img.src = LOGO; await img.decode(); const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 256, 256); x.drawImage(img, 0, 0, 256, 256); _logo = c.toDataURL('image/png') } catch { _logo = '' } return _logo }
 const botonesExp = (pdf = true, xls = true) => `${pdf ? '<button class="btn peq" id="bPDF">PDF</button>' : ''}${xls ? '<button class="btn peq verde" id="bXLS">Excel</button>' : ''}`;
 function enlazarExp(nombre, horizontal, xls = true) { if ($('bPDF')) $('bPDF').onclick = () => exportarPDF(nombre, horizontal); if ($('bXLS')) $('bXLS').onclick = () => exportarExcel(nombre) }
 const cab = (t, sub) => `<div class="cab"><img src="${LOGO}" alt=""><div><b>${esc(t)}</b><span class="aviso">${esc(CLUB.nombre)} · ${esc(sub)}</span></div></div>`;
+
+// ===== visor de fotos y PDF (ampliar / reducir / cerrar) =====
+const VCACHE = {};
+document.head.insertAdjacentHTML('beforeend', `<style>
+#visor{position:fixed;inset:0;z-index:200;background:rgba(8,12,20,.98);display:flex;flex-direction:column}
+#visor .vbar{display:flex;gap:6px;align-items:center;padding:8px;padding-top:max(8px,env(safe-area-inset-top));background:#111a2b;color:#fff;flex-wrap:wrap}
+#visor .vbar b{flex:1;min-width:120px;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#visor .vbar button,#visor .vbar a{background:#24324d;color:#fff;border:0;border-radius:8px;min-width:40px;height:38px;padding:0 10px;font-size:16px;font-weight:700;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
+#visor .vbar .vx{background:#c62828}#visor .vbar span{min-width:52px;text-align:center;font-size:13px}
+#visor .vz{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;touch-action:pan-x pan-y}
+#visor .vin{margin:0 auto;padding:8px;box-sizing:content-box}#visor .vin img,#visor .vin canvas{display:block;width:100%;height:auto;margin:0 auto 10px;background:#fff;border-radius:4px}
+#visor .vmsg{color:#fff;text-align:center;padding:40px 16px}
+.mini{height:44px;width:44px;object-fit:cover;border-radius:6px;cursor:zoom-in;border:1px solid var(--borde);vertical-align:middle}
+.bdoc{border:0;background:var(--tenue);color:var(--azt);border-radius:8px;padding:4px 9px;font-size:13px;font-weight:700;cursor:pointer;min-height:32px}
+[data-zoomimg]{cursor:zoom-in}
+</style>`);
+const cargarJS = src => new Promise((res, rej) => { if (document.querySelector(`script[src="${src}"]`)) return res(); const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('no se pudo cargar el lector de PDF')); document.head.appendChild(s) });
+const b64aBytes = b => { const s = atob(b), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u };
+// fuente: { file } | { src } (imagen dataURL/URL) | { reg } (registro guardado: pide el archivo a Drive)
+async function visor(fuente, titulo = '') {
+  document.getElementById('visor')?.remove();
+  const url = fuente.reg?.fotoUrl || fuente.url || '';
+  const el = document.createElement('div'); el.id = 'visor'; el.setAttribute('role', 'dialog');
+  el.innerHTML = `<div class="vbar"><b>${esc(titulo || 'Documento')}</b><button data-z="-" aria-label="Reducir">−</button><span id="vPct">…</span><button data-z="+" aria-label="Ampliar">+</button><button data-z="fit">Ajustar</button><button data-z="1">100 %</button>${url ? `<a href="${esc(url)}" target="_blank" rel="noopener" title="Abrir en Drive">Drive ↗</a>` : ''}<button class="vx" data-z="x" aria-label="Cerrar">✕</button></div><div class="vz"><div class="vin"><div class="vmsg">Cargando…</div></div></div>`;
+  document.body.appendChild(el); document.body.style.overflow = 'hidden';
+  const vz = el.querySelector('.vz'), vin = el.querySelector('.vin');
+  let natW = 0, natH = 0, z = 1, fitZ = 1;
+  const cerrar = () => { el.remove(); document.body.style.overflow = ''; document.removeEventListener('keydown', tecla) };
+  const tecla = e => { if (e.key === 'Escape') cerrar(); if (e.key === '+') zoom(z * 1.25); if (e.key === '-') zoom(z / 1.25) };
+  document.addEventListener('keydown', tecla);
+  const zoom = (nz, cx, cy) => {
+    if (!natW) return; nz = Math.max(fitZ / 4, Math.min(8, nz));
+    const fx = cx ?? vz.clientWidth / 2, fy = cy ?? vz.clientHeight / 2, rx = (vz.scrollLeft + fx) / (vin.offsetWidth || 1), ry = (vz.scrollTop + fy) / (vin.offsetHeight || 1);
+    z = nz; vin.style.width = Math.round(natW * z) + 'px'; el.querySelector('#vPct').textContent = Math.round(z * 100) + ' %';
+    vz.scrollLeft = rx * vin.offsetWidth - fx; vz.scrollTop = ry * vin.offsetHeight - fy;
+  };
+  const ajustar = (alto = true) => { const w = vz.clientWidth - 16, h = vz.clientHeight - 16; fitZ = Math.min(w / natW, alto ? h / natH : 9); zoom(fitZ) };
+  el.querySelector('.vbar').onclick = e => { const k = e.target.closest('[data-z]')?.dataset.z; if (!k) return; if (k === 'x') cerrar(); else if (k === '+') zoom(z * 1.25); else if (k === '-') zoom(z / 1.25); else if (k === 'fit') ajustar(!el.dataset.pdf); else zoom(1) };
+  vz.ondblclick = e => { const r = vz.getBoundingClientRect(); zoom(z > fitZ * 1.3 ? fitZ : fitZ * 2.5, e.clientX - r.left, e.clientY - r.top) };
+  let d0 = 0, z0 = 1; // pellizco con dos dedos
+  vz.addEventListener('touchstart', e => { if (e.touches.length === 2) { d0 = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY); z0 = z } }, { passive: true });
+  vz.addEventListener('touchmove', e => { if (e.touches.length === 2 && d0) { e.preventDefault(); const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY), r = vz.getBoundingClientRect(); zoom(z0 * d / d0, (e.touches[0].clientX + e.touches[1].clientX) / 2 - r.left, (e.touches[0].clientY + e.touches[1].clientY) / 2 - r.top) } }, { passive: false });
+  vz.addEventListener('touchend', () => { d0 = 0 });
+  const fallo2 = (m, mini) => { vin.style.width = ''; vin.innerHTML = `<div class="vmsg">${esc(m)}${mini ? `<br><br><img src="${mini}" alt="" style="max-width:320px;margin:0 auto">` : ''}${url ? `<br><br><a href="${esc(url)}" target="_blank" rel="noopener" style="color:#9cc3ff">Abrir en Google Drive ↗</a>` : ''}</div>` };
+  try {
+    let bytes = null, src = fuente.src || '', pdf = false;
+    if (fuente.file) { pdf = esPDF(fuente.file); if (pdf) bytes = new Uint8Array(await fuente.file.arrayBuffer()); else src = URL.createObjectURL(fuente.file) }
+    else if (fuente.reg) {
+      const r = fuente.reg; pdf = !!r.esPdf;
+      if (!r.fotoId) { if (r.fotoMini) src = r.fotoMini; else return fallo2('Este registro no tiene archivo guardado.') }
+      else {
+        let v = VCACHE[r.fotoId];
+        if (!v) { try { v = VCACHE[r.fotoId] = await script({ accion: 'verArchivo', id: r.fotoId }, 60) } catch (e) { return fallo2(/desconocida/i.test(e.message) ? 'Para ver aquí el archivo completo hay que añadir «verArchivo» al Apps Script (ver la guía de la versión 6).' : 'No se pudo traer el archivo: ' + e.message, r.fotoMini) } }
+        pdf = /pdf/i.test(v.mime); if (pdf) bytes = b64aBytes(v.datos); else src = `data:${v.mime};base64,${v.datos}`;
+      }
+    }
+    if (pdf) {
+      el.dataset.pdf = '1';
+      await cargarJS('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js');
+      pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+      const doc = await pdfjsLib.getDocument({ data: bytes }).promise; vin.innerHTML = '';
+      const p1 = await doc.getPage(1), v1 = p1.getViewport({ scale: 1 }); natW = v1.width; natH = v1.height; ajustar(false);
+      const esc2 = Math.min(4, Math.max(2, (vz.clientWidth * (window.devicePixelRatio || 1) * 1.6) / v1.width));
+      for (let i = 1; i <= Math.min(doc.numPages, 30); i++) { if (!el.isConnected) return; const pg = i === 1 ? p1 : await doc.getPage(i), vp = pg.getViewport({ scale: esc2 }), c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height; vin.appendChild(c); await pg.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise }
+      if (doc.numPages > 30) vin.insertAdjacentHTML('beforeend', `<div class="vmsg">Se muestran 30 de ${doc.numPages} páginas.</div>`);
+    } else {
+      const img = new Image(); img.alt = titulo; await new Promise((res, rej) => { img.onload = res; img.onerror = () => rej(new Error('no se pudo abrir la imagen')); img.src = src });
+      vin.innerHTML = ''; vin.appendChild(img); natW = img.naturalWidth; natH = img.naturalHeight; ajustar(true);
+    }
+  } catch (e) { fallo2('No se pudo mostrar: ' + e.message) }
+}
+const tieneDoc = r => !!(r && (r.fotoId || r.fotoMini));
+const btnDoc = r => tieneDoc(r) ? (r.fotoMini && !r.esPdf ? `<img class="mini" src="${r.fotoMini}" alt="Ver justificante" data-doc="${r.id}">` : `<button type="button" class="bdoc" data-doc="${r.id}">${r.esPdf ? '📄 Ver PDF' : '📷 Ver foto'}</button>`) : '';
+// un solo escuchador para toda la app: cualquier [data-doc] o [data-zoomimg] abre el visor sin disparar el clic de la tarjeta
+document.addEventListener('click', e => {
+  const d = e.target.closest('[data-doc]'), im = e.target.closest('[data-zoomimg]');
+  if (!d && !im) return; e.preventDefault(); e.stopPropagation();
+  if (d) { const r = REG.find(x => x.id === d.dataset.doc); if (r) visor({ reg: r }, `${r.marca || r.prov || 'Justificante'} · ${fF(r.f)} · ${eur(r.total, r.moneda)}`) }
+  else visor({ src: im.dataset.zoomimg || im.src }, im.dataset.tit || im.alt || 'Foto');
+}, true);
 
 // ===== Apps Script (IA y fotos a Drive) =====
 async function script(cuerpo, seg = 0) {
@@ -300,7 +401,7 @@ VISTAS.registros = function () {
   <div><label for="fq">Buscar</label><input id="fq" value="${esc(fQ)}" placeholder="Proveedor, CIF, nº…"></div></div></div>
   ${l.map(r => `<div class="item click" data-id="${r.id}"><div class="l1"><span>${esc(r.marca || r.prov)}</span><span class="imp" style="color:${r.mov === 'ingreso' ? 'var(--verde)' : 'inherit'}">${r.mov === 'ingreso' ? '+' : '−'}${eur(r.total, r.moneda)}</span></div>
   <div class="l2">${fF(r.f)} · ${esc(r.conc)}${r.tipo ? ' (' + esc(r.tipo) + ')' : ''} · ${esc(actN(r.act))}</div>
-  <div class="l2">${r.mov === 'ingreso' ? '<span class="chip inf">Ingreso</span> ' : ''}${chipEstado(r)} ${esAdel(r) ? (situAdel().find(x => x.a.id === r.id)?.p > 0 ? `<span class="chip mal">Adelanto de ${esc(r.persona)} pendiente</span>` : `<span class="chip ok">Adelanto de ${esc(r.persona)} devuelto</span>`) : esDev(r) ? `<span class="chip inf">Devolución a ${esc(r.persona)}</span>` : ''} ${r.u4 ? '···' + esc(r.u4) + ' ' + esc(r.nombreTit) : ''}${r.fotoUrl ? (r.esPdf ? ' · 📄' : ' · 📷') : ''}</div></div>`).join('') || '<p class="aviso">No hay registros con esos filtros.</p>'}`);
+  <div class="l2">${r.mov === 'ingreso' ? '<span class="chip inf">Ingreso</span> ' : ''}${chipEstado(r)} ${esAdel(r) ? (situAdel().find(x => x.a.id === r.id)?.p > 0 ? `<span class="chip mal">Adelanto de ${esc(r.persona)} pendiente</span>` : `<span class="chip ok">Adelanto de ${esc(r.persona)} devuelto</span>`) : esDev(r) ? `<span class="chip inf">Devolución a ${esc(r.persona)}</span>` : ''} ${r.u4 ? '···' + esc(r.u4) + ' ' + esc(r.nombreTit) : ''}</div>${tieneDoc(r) ? `<div class="l2" style="margin-top:6px">${btnDoc(r)}</div>` : ''}</div>`).join('') || '<p class="aviso">No hay registros con esos filtros.</p>'}`);
   $('fa').onchange = e => { fAct = e.target.value; VISTAS.registros() }; $('fe').onchange = e => { fEst = e.target.value; VISTAS.registros() }; $('ft').onchange = e => { fTipo = e.target.value; VISTAS.registros() };
   $('fq').oninput = e => { fQ = e.target.value; clearTimeout(window._q); window._q = setTimeout(() => { VISTAS.registros(); const q = $('fq'); q.focus(); q.setSelectionRange(q.value.length, q.value.length) }, 400) };
   document.querySelectorAll('.item[data-id]').forEach(x => x.onclick = () => { editando = REG.find(r => r.id === x.dataset.id); vista = 'nuevo'; pintar() });
@@ -318,8 +419,8 @@ VISTAS.nuevo = function () {
   <div class="seg" id="segMov"><button data-m="gasto" class="${!ing ? 'on' : ''}">Gasto</button><button data-m="ingreso" class="${ing ? 'on' : ''}">Ingreso</button></div>
   <h3>Foto o PDF del justificante</h3>
   <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><label class="btn sec peq" style="margin:0;color:var(--azt)">📷 Hacer foto<input type="file" id="iFoto" accept="image/*" capture="environment" class="oculto"></label><label class="btn sec peq" style="margin:0;color:var(--azt)">📁 Subir foto o PDF<input type="file" id="iArch" accept="image/*,application/pdf,.pdf" class="oculto"></label><button class="btn peq" id="bIA" disabled>Leer con IA</button>
-  ${r.fotoMini ? `<img src="${r.fotoMini}" alt="" style="height:60px;border-radius:6px">` : r.esPdf ? '<span class="chip inf">📄 PDF</span>' : ''}<img id="prevFoto" class="oculto" alt="" style="height:60px;border-radius:6px"><span id="prevPdf" class="chip inf oculto"></span></div>
-  <p class="aviso">La IA rellena los datos del justificante (foto o PDF): revísalos antes de guardar.${r.fotoUrl ? ` <a href="${esc(r.fotoUrl)}" target="_blank" rel="noopener">Ver ${r.esPdf ? 'PDF guardado' : 'foto guardada'}</a>` : ''}</p>
+  <span id="docGuardado">${r.id ? btnDoc(r) : ''}</span><img id="prevFoto" class="oculto mini" alt="Ver la foto elegida" style="height:60px;width:auto"><button type="button" id="prevPdf" class="bdoc oculto"></button></div>
+  <p class="aviso">La IA rellena los datos del justificante (foto o PDF): revísalos antes de guardar. Toca la miniatura o «Ver» para ampliarlo.</p>
   <label for="cAct"><i>1</i>Actividad</label><select id="cAct">${opt('', '— Selecciona —')}${actsT().map(a => opt(a.id, a.nombre + (a.lugar && a.lugar !== '—' ? ' · ' + a.lugar : ''), a.id === r.act)).join('')}</select>
   <div class="g2"><div><label for="cJust"><i>2</i>Justificante</label><select id="cJust">${CFG.justificantes.map(j => opt(j, j, j === r.just)).join('')}</select></div>
   <div><label for="cConc"><i>3</i>Concepto</label><select id="cConc">${conceptos.map(c => opt(c, c, c === r.conc)).join('')}</select></div></div>
@@ -360,10 +461,11 @@ VISTAS.nuevo = function () {
   const elegido = e => {
     fotoArchivo = e.target.files[0] || null; $('prevFoto').classList.add('oculto'); $('prevPdf').classList.add('oculto');
     if (fotoArchivo && esPDF(fotoArchivo) && fotoArchivo.size > 15e6) { fotoArchivo = null; toast('PDF demasiado grande (máx. 15 MB)') }
-    if (fotoArchivo) { if (esPDF(fotoArchivo)) { $('prevPdf').textContent = '📄 ' + fotoArchivo.name; $('prevPdf').classList.remove('oculto') } else { $('prevFoto').src = URL.createObjectURL(fotoArchivo); $('prevFoto').classList.remove('oculto') } }
+    if (fotoArchivo) { if (fotoArchivo) $('docGuardado').classList.add('oculto'); if (esPDF(fotoArchivo)) { $('prevPdf').textContent = '📄 Ver ' + fotoArchivo.name; $('prevPdf').classList.remove('oculto') } else { $('prevFoto').src = URL.createObjectURL(fotoArchivo); $('prevFoto').classList.remove('oculto') } }
     $('bIA').disabled = !(iaOk && fotoArchivo);
   };
   $('iFoto').onchange = elegido; $('iArch').onchange = elegido;
+  $('prevFoto').onclick = $('prevPdf').onclick = () => fotoArchivo && visor({ file: fotoArchivo }, fotoArchivo.name || 'Justificante');
   $('bIA').onclick = async () => {
     $('bIA').disabled = true; $('bIA').textContent = 'Leyendo…';
     try {
@@ -493,8 +595,8 @@ VISTAS.adelantos = function () {
   ${Object.entries(porP).sort((a, b) => a[0].localeCompare(b[0], 'es')).map(([per, xs]) => { const tA = xs.reduce((s, x) => s + x.a.total, 0), tD = xs.reduce((s, x) => s + x.d, 0), tP = r2(tA - tD); return `<div class="card"><div class="l1" style="display:flex;justify-content:space-between;gap:8px"><h3 style="margin:0">${esc(per)}</h3>${tP > 0 ? `<span class="chip mal">Se le debe ${eur(tP)}</span>` : '<span class="chip ok">Saldado</span>'}</div>
     <p class="aviso">Adelantado ${eur(tA)} · devuelto ${eur(tD)}</p>
     ${xs.sort((a, b) => b.a.f.localeCompare(a.a.f)).map(x => { const ok = abierta(tempDe(HOY)) && editable(); return `<div class="item"><div class="l1"><span>Adelanto del ${fF(x.a.f)} ${x.a.estado === 'conciliado' ? '<span class="chip ok">Banco ✓</span>' : '<span class="chip">Sin conciliar</span>'}</span><span class="imp" style="color:var(--verde)">+${eur(x.a.total)}</span></div>
-    ${x.dv.map(d => `<div class="l2">↳ Devolución ${fF(d.f)} · −${eur(d.total)} ${d.estado === 'conciliado' ? '<span class="chip ok">Banco ✓</span>' : '<span class="chip">Sin conciliar</span>'} ${editable() && abierta(tempDe(d.f)) ? `<button class="btn sec peq" data-bdv="${d.id}">Borrar</button>` : ''}</div>`).join('')}
-    <div class="l2">${x.p > 0 ? `<span class="chip mal">Pendiente ${eur(x.p)}</span>` : x.p < 0 ? `<span class="chip mal">Devuelto de más ${eur(-x.p)}</span>` : '<span class="chip ok">Devuelto</span>'} <a href="#" data-ver="${x.a.id}">Ver registro</a></div>
+    ${x.dv.map(d => `<div class="l2">↳ Devolución ${fF(d.f)} · −${eur(d.total)} ${d.estado === 'conciliado' ? '<span class="chip ok">Banco ✓</span>' : '<span class="chip">Sin conciliar</span>'} ${btnDoc(d)} ${editable() && abierta(tempDe(d.f)) ? `<button class="btn sec peq" data-bdv="${d.id}">Borrar</button>` : ''}</div>`).join('')}
+    <div class="l2">${x.p > 0 ? `<span class="chip mal">Pendiente ${eur(x.p)}</span>` : x.p < 0 ? `<span class="chip mal">Devuelto de más ${eur(-x.p)}</span>` : '<span class="chip ok">Devuelto</span>'} <a href="#" data-ver="${x.a.id}">Ver registro</a> ${btnDoc(x.a)}</div>
     ${x.p > 0 && ok ? `<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;align-items:center"><input type="number" step="0.01" value="${x.p}" id="dv_${x.a.id}" aria-label="Importe devuelto" style="max-width:130px"><input type="date" value="${HOY}" id="df_${x.a.id}" aria-label="Fecha de la devolución" style="max-width:170px"><button class="btn verde peq" data-dev="${x.a.id}">Registrar devolución</button></div>` : ''}</div>` }).join('')}
     ${editable() ? `<button class="btn sec peq" data-na="${esc(per)}" style="margin-top:8px">+ Otro adelanto de ${esc(per)}</button>` : ''}</div>` }).join('') || '<div class="card"><p class="aviso">No hay adelantos en esta temporada.</p></div>'}`);
   if ($('bNA')) $('bNA').onclick = () => nuevoAd('');
@@ -576,8 +678,9 @@ function concCuenta() {
   const enR = r => { const f = r.fp || r.f; return (f >= desde || dd(f, desde) <= 45) && (f <= hasta || dd(f, hasta) <= CFG.conc.dias) };
   const cand = REG.filter(r => enR(r) && abierta(tempDe(r.f)));
   const pend = cand.filter(r => r.estado !== 'conciliado' && !r.personal), pers = cand.filter(r => r.estado !== 'conciliado' && r.personal);
-  const usR = new Set(), usM = new Set(), grupos = [];
-  for (const m of movs.filter(m => m.i < 0 && /^tarjeta credito/.test(nT(m.c)))) {
+  const usR = new Set(), usM = new Set(), grupos = [], antes = [];
+  for (const m of movs) { const rs = REG.filter(r => r.estado === 'conciliado' && r.cbanco && r.cbanco.fecha === m.f && r.cbanco.concepto === m.c && !r.cbanco.via && (Math.abs((r.cbanco.liquidacion ?? r.cbanco.importe) - Math.abs(m.i)) < .005)); if (rs.length) { usM.add(m.k); antes.push({ m, rs }) } }
+  for (const m of movs.filter(m => !usM.has(m.k) && m.i < 0 && /^tarjeta credito/.test(nT(m.c)))) {
     const n = (m.raw.match(/\d{12,19}/g) || []).at(-1) || ''; const u4 = n.slice(-4);
     const ym = mesAnt(m.f.slice(0, 7));
     const cs = cand.filter(r => r.mov === 'gasto' && r.u4 === u4 && personaEnTexto(r, m.c) && (r.fp || r.f).slice(0, 7) === ym && !r.cbanco?.liquidacion);
@@ -598,7 +701,7 @@ function concCuenta() {
   }
   cands.sort((a, b) => b.s - a.s); for (const p of cands) { if (usR.has(p.r.id) || usM.has(p.m.k)) continue; usR.add(p.r.id); usM.add(p.m.k); pares.push(p) }
   const sinR = pend.filter(r => !usR.has(r.id) && (r.fp || r.f) <= hasta), sinM = movs.filter(m => !usM.has(m.k));
-  const lr = r => `<b>${esc(r.marca || r.prov)}</b> · ${r.mov === 'ingreso' ? '+' : '−'}${eur(r.total, r.moneda)}<div class="l2">${fF(r.fp || r.f)} · ${esc(r.conc)} · ${esc(actN(r.act))}${r.u4 ? ' · ···' + esc(r.u4) : ''}</div>`;
+  const lr = r => `<b>${esc(r.marca || r.prov)}</b> · ${r.mov === 'ingreso' ? '+' : '−'}${eur(r.total, r.moneda)}<div class="l2">${fF(r.fp || r.f)} · ${esc(r.conc)} · ${esc(actN(r.act))}${r.u4 ? ' · ···' + esc(r.u4) : ''} ${btnDoc(r)}</div>`;
   const lm = m => `${fF(m.f)} · ${esc(m.c)}${m.m ? ' <span class="aviso">· ' + esc(m.m) + '</span>' : ''} · <b>${eur(m.i)}</b>`;
   const ok = grupos.filter(g => g.ok), mal = grupos.filter(g => !g.ok);
   $('resC').innerHTML = `<div class="kpis"><div><b>${pares.length + ok.reduce((s, g) => s + g.cs.length, 0)}</b><small>Encontrados</small></div><div><b>${sinR.length}</b><small>Pendientes / no encontrados</small></div><div><b>${mal.length}</b><small>Liquidaciones que no cuadran</small></div><div><b>${sinM.length}</b><small>Movimientos sin justificante</small></div></div>
@@ -608,12 +711,36 @@ function concCuenta() {
   ${mal.map(g => `<div class="card"><h3>Liquidación que no cuadra · ···${esc(g.u4)}</h3><div class="aviso">Banco: ${lm(g.m)}</div><p>Justificantes de esa tarjeta del mes anterior: <b>${g.cs.length}</b> por <b>${eur(g.suma)}</b> · <span class="chip mal">${Math.abs(g.m.i) > g.suma ? 'faltan' : 'sobran'} ${eur(Math.abs(r2(Math.abs(g.m.i) - g.suma)))}</span></p><p class="aviso">Importa el extracto de esa tarjeta para ver qué compras no tienen ticket.</p></div>`).join('')}
   <div class="card"><h3>Pendientes / no encontrados</h3>${sinR.map(r => `<div class="item">${lr(r)}</div>`).join('') || '<p class="aviso">Ninguno.</p>'}</div>
   ${pers.length ? `<div class="card"><h3>Tarjeta personal · pendiente de reintegro</h3>${pers.map(r => `<div class="item">${lr(r)}<div class="l2">${esc(r.nombreTit)}</div></div>`).join('')}</div>` : ''}
-  <div class="card"><h3>Movimientos del banco sin justificante</h3>${sinM.map(m => `<div class="item">${lm(m)}</div>`).join('') || '<p class="aviso">Ninguno.</p>'}</div>`;
+  <div class="card"><h3>Movimientos del banco sin justificante</h3>${sinM.map(m => `<div class="item">${lm(m)}</div>`).join('') || '<p class="aviso">Ninguno.</p>'}</div>
+  ${antes.length ? `<div class="card"><h3>Ya conciliados anteriormente (${antes.length})</h3><p class="aviso" style="margin-top:0">Movimientos de este extracto que ya se conciliaron en otra ocasión.</p></div>` : ''}
+  <div class="card"><h3>Informe de la conciliación</h3><p class="aviso" style="margin-top:0">Conciliados, registros sin conciliar y movimientos del banco sin justificante, en PDF, HTML o Excel. Se genera solo al guardar; también puedes verlo antes.</p><button class="btn sec" id="bInfC" style="width:100%">Ver informe${pares.length + ok.length ? ' (propuesta sin guardar)' : ''}</button><div id="infCaja"></div></div>`;
+  const informe = guardado => {
+    const selP = new Set([...document.querySelectorAll('#resC input[data-p]:checked')].map(x => +x.dataset.p)), selG = new Set([...document.querySelectorAll('#resC input[data-g]:checked')].map(x => +x.dataset.g));
+    const sg = r => r.mov === 'ingreso' ? r.total : -r.total, prov = r => r.marca || r.prov || '';
+    const F1 = [], F2 = [], F3 = [], F4 = [], F5 = [];
+    pares.forEach((p, i) => { if (selP.has(i)) F1.push([fF(p.r.fp || p.r.f), prov(p.r), p.r.conc, actN(p.r.act), fF(p.m.f), p.m.c, p.mot, p.m.i]); else { F2.push([fF(p.r.fp || p.r.f), prov(p.r), p.r.conc, actN(p.r.act), p.r.u4 ? '···' + p.r.u4 : '', 'Emparejamiento descartado', sg(p.r)]); F3.push([fF(p.m.f), p.m.c, p.m.m || '', 'Emparejamiento descartado', p.m.i]) } });
+    grupos.forEach((g, i) => { if (g.ok && selG.has(i)) g.cs.forEach(r => F1.push([fF(r.fp || r.f), prov(r), r.conc, actN(r.act), fF(g.m.f), g.m.c, `Liquidación tarjeta ···${g.u4} (${eur(Math.abs(g.m.i))})`, -r.total])); else { const mot = g.ok ? 'Liquidación descartada' : `Liquidación tarjeta ···${g.u4} que no cuadra (${Math.abs(g.m.i) > g.suma ? 'faltan' : 'sobran'} ${eur(Math.abs(r2(Math.abs(g.m.i) - g.suma)))})`; g.cs.forEach(r => F2.push([fF(r.fp || r.f), prov(r), r.conc, actN(r.act), '···' + g.u4, mot, -r.total])); F3.push([fF(g.m.f), g.m.c, g.m.m || '', mot, g.m.i]) } });
+    sinR.forEach(r => F2.push([fF(r.fp || r.f), prov(r), r.conc, actN(r.act), r.u4 ? '···' + r.u4 : '', 'No aparece en el extracto', sg(r)]));
+    sinM.forEach(m => F3.push([fF(m.f), m.c, m.m || '', 'Sin registro en la app', m.i]));
+    pers.forEach(r => F4.push([fF(r.fp || r.f), prov(r), r.conc, actN(r.act), r.nombreTit || '', -r.total]));
+    antes.forEach(a => F5.push([fF(a.m.f), a.m.c, a.rs.map(prov).join(', '), a.rs[0].cbanco?.por ? `${a.rs[0].cbanco.por} · ${a.rs[0].cbanco.en ? fF(a.rs[0].cbanco.en.slice(0, 10)) : ''}` : '', a.m.i]));
+    const nom = `Conciliación ${EXT.nombre.replace(/\.[^.]+$/, '')} ${fF(desde)}-${fF(hasta)}`;
+    const html = `${cab('Informe de conciliación bancaria', `Banco Sabadell · ${EXT.nombre} · del ${fF(desde)} al ${fF(hasta)}`)}
+    <p class="aviso">${guardado ? `<b>Conciliación guardada</b> por ${esc(usuario.nombre)} el ${new Date().toLocaleString('es-ES')}.` : '<b>Propuesta sin guardar.</b>'} Criterios: importe ±${CFG.conc.tol} €, fecha ±${CFG.conc.dias} días, proveedor y tarjeta. ${movs.length} movimientos en el extracto.</p>
+    <div class="kpis"><div><b>${F1.length}</b><small>Conciliados</small></div><div><b>${F2.length}</b><small>Registros de la app sin conciliar</small></div><div><b>${F3.length}</b><small>Movimientos del banco sin conciliar</small></div><div><b>${F5.length}</b><small>Ya conciliados antes</small></div></div>
+    <h3>1. Conciliados</h3>${tablaInf('Conciliados', ['Fecha registro', 'Proveedor', 'Concepto', 'Actividad', 'Fecha banco', 'Concepto banco', 'Motivo', 'Importe'], F1)}
+    <h3>2. Registros de la app no conciliados</h3>${tablaInf('Registros sin conciliar', ['Fecha', 'Proveedor', 'Concepto', 'Actividad', 'Tarjeta', 'Motivo', 'Importe'], F2)}
+    <h3>3. Movimientos del extracto no conciliados</h3>${tablaInf('Banco sin conciliar', ['Fecha', 'Concepto', 'Referencia', 'Motivo', 'Importe'], F3)}
+    ${F4.length ? `<h3>4. Tarjeta personal · pendiente de reintegro</h3>${tablaInf('Reintegros', ['Fecha', 'Proveedor', 'Concepto', 'Actividad', 'Titular', 'Importe'], F4)}` : ''}
+    ${F5.length ? `<h3>${F4.length ? 5 : 4}. Ya conciliados anteriormente</h3>${tablaInf('Ya conciliados', ['Fecha', 'Concepto banco', 'Registro(s)', 'Conciliado por', 'Importe'], F5)}` : ''}`;
+    mostrarInforme($('infCaja'), nom, html);
+  };
+  $('bInfC').onclick = () => informe(false);
   if ($('bGC')) $('bGC').onclick = async () => {
     $('bGC').disabled = true; let n = 0;
     for (const x of document.querySelectorAll('#resC input[data-p]:checked')) { const p = pares[+x.dataset.p]; p.r.estado = 'conciliado'; p.r.cbanco = datosConc(p.m, Math.abs(p.m.i)); await G('registros', p.r); n++ }
     for (const x of document.querySelectorAll('#resC input[data-g]:checked')) { const g = grupos[+x.dataset.g]; for (const r of g.cs) { r.estado = 'conciliado'; r.cbanco = datosConc(g.m, r.total, { liquidacion: Math.abs(g.m.i) }); await G('registros', r); n++ } }
-    toast(`${n} registro(s) conciliados`); $('bGC').textContent = 'Guardado ✓';
+    toast(`${n} registro(s) conciliados`); $('bGC').textContent = 'Guardado ✓'; $('bInfC').textContent = 'Ver informe'; informe(true);
   };
 }
 function concTarjeta() {
@@ -627,10 +754,27 @@ function concTarjeta() {
   $('resC').innerHTML = `<div class="card"><h3>Tarjeta ···${esc(EXT.u4)} · ${esc(EXT.titular)}</h3><table><tr><th>Compras de</th><th class="n">Total</th><th>Se carga en cuenta</th></tr>${Object.entries(meses).sort().map(([k, v]) => `<tr><td>${nm(k)}</td>${tdn(v)}<td>día 5 de ${nm(mesSig(k))}</td></tr>`).join('')}</table>${EXT.movs.some(t => t.aut) ? '<p class="aviso">Las compras «AUT» están pendientes de confirmar y aún no se han liquidado.</p>' : ''}</div>
   <div class="kpis"><div><b>${pares.length}</b><small>Compras con ticket</small></div><div><b style="color:var(--rojo)">${sinT.length}</b><small>Compras sin ticket</small></div><div><b>${eur(sinT.reduce((s, t) => s + t.i, 0))}</b><small>Importe sin justificar</small></div><div><b>${sinR.length}</b><small>Tickets sin compra</small></div></div>
   <div class="card"><h3>Compras de la tarjeta sin ticket registrado</h3>${sinT.map(t => `<div class="item"><div class="l1"><span>${esc(t.c)}</span><span class="imp">${eur(t.i)}</span></div><div class="l2">${fF(t.f)} · ${esc(t.l)}${t.aut ? ' · pendiente (AUT)' : ''}</div></div>`).join('') || '<p class="aviso">Ninguna.</p>'}</div>
-  <div class="card"><h3>Emparejadas compra ↔ ticket</h3>${pares.map((p, i) => `<label class="par"><input type="checkbox" checked data-t="${i}"><div><b>${esc(p.r.marca || p.r.prov)}</b> · ${eur(p.r.total)}<div class="banco">Tarjeta: ${fF(p.t.f)} · ${esc(p.t.c)} · ${esc(p.t.l)}</div></div></label>`).join('') || '<p class="aviso">Ninguna.</p>'}
+  <div class="card"><h3>Emparejadas compra ↔ ticket</h3>${pares.map((p, i) => `<label class="par"><input type="checkbox" checked data-t="${i}"><div><b>${esc(p.r.marca || p.r.prov)}</b> · ${eur(p.r.total)} ${btnDoc(p.r)}<div class="banco">Tarjeta: ${fF(p.t.f)} · ${esc(p.t.c)} · ${esc(p.t.l)}</div></div></label>`).join('') || '<p class="aviso">Ninguna.</p>'}
   ${pares.length ? '<button class="btn verde" style="width:100%" id="bGT">Guardar conciliación de los marcados</button>' : ''}</div>
-  ${sinR.length ? `<div class="card"><h3>Tickets con esta tarjeta que no aparecen en el extracto</h3>${sinR.map(r => `<div class="item">${esc(r.marca || r.prov)} · ${eur(r.total, r.moneda)} · ${fF(r.f)}</div>`).join('')}</div>` : ''}`;
-  if ($('bGT')) $('bGT').onclick = async () => { $('bGT').disabled = true; let n = 0; for (const x of document.querySelectorAll('#resC input[data-t]:checked')) { const p = pares[+x.dataset.t]; p.r.estado = 'conciliado'; p.r.cbanco = datosConc({ f: p.t.f, c: p.t.c, l: p.t.l }, p.t.i, { via: 'tarjeta ···' + EXT.u4 }); await G('registros', p.r); n++ } toast(`${n} registro(s) conciliados`); $('bGT').textContent = 'Guardado ✓' };
+  ${sinR.length ? `<div class="card"><h3>Tickets con esta tarjeta que no aparecen en el extracto</h3>${sinR.map(r => `<div class="item">${esc(r.marca || r.prov)} · ${eur(r.total, r.moneda)} · ${fF(r.f)} ${btnDoc(r)}</div>`).join('')}</div>` : ''}
+  <div class="card"><h3>Informe de la conciliación</h3><p class="aviso" style="margin-top:0">Conciliados, tickets sin compra y compras sin ticket, en PDF, HTML o Excel. Se genera solo al guardar; también puedes verlo antes.</p><button class="btn sec" id="bInfC" style="width:100%">Ver informe${pares.length ? ' (propuesta sin guardar)' : ''}</button><div id="infCaja"></div></div>`;
+  const informe = guardado => {
+    const sel = new Set([...document.querySelectorAll('#resC input[data-t]:checked')].map(x => +x.dataset.t)), F1 = [], F2 = [], F3 = [];
+    pares.forEach((p, i) => { if (sel.has(i)) F1.push([fF(p.r.fp || p.r.f), p.r.marca || p.r.prov, p.r.conc, actN(p.r.act), fF(p.t.f), `${p.t.c} ${p.t.l}`.trim(), -p.r.total]); else { F2.push([fF(p.r.fp || p.r.f), p.r.marca || p.r.prov, p.r.conc, actN(p.r.act), 'Emparejamiento descartado', -p.r.total]); F3.push([fF(p.t.f), p.t.c, p.t.l, 'Emparejamiento descartado', -p.t.i]) } });
+    sinR.forEach(r => F2.push([fF(r.fp || r.f), r.marca || r.prov, r.conc, actN(r.act), 'No aparece en el extracto', -r.total]));
+    sinT.forEach(t => F3.push([fF(t.f), t.c, t.l, t.aut ? 'Sin ticket · pendiente (AUT)' : 'Sin ticket en la app', -t.i]));
+    const fs = EXT.movs.map(m => m.f).sort(), nom = `Conciliación tarjeta ${EXT.u4} ${fF(fs[0])}-${fF(fs.at(-1))}`;
+    const html = `${cab('Informe de conciliación · tarjeta ···' + EXT.u4, `Banco Sabadell · ${EXT.titular} · ${EXT.nombre}`)}
+    <p class="aviso">${guardado ? `<b>Conciliación guardada</b> por ${esc(usuario.nombre)} el ${new Date().toLocaleString('es-ES')}.` : '<b>Propuesta sin guardar.</b>'} Compras del ${fF(fs[0])} al ${fF(fs.at(-1))} (${EXT.movs.length}).</p>
+    <div class="kpis"><div><b>${F1.length}</b><small>Conciliados</small></div><div><b>${F2.length}</b><small>Tickets de la app sin conciliar</small></div><div><b>${F3.length}</b><small>Compras de la tarjeta sin ticket</small></div></div>
+    <h3>1. Conciliados (ticket ↔ compra)</h3>${tablaInf('Conciliados', ['Fecha ticket', 'Proveedor', 'Concepto', 'Actividad', 'Fecha tarjeta', 'Comercio (extracto)', 'Importe'], F1)}
+    <h3>2. Tickets de la app no conciliados</h3>${tablaInf('Tickets sin conciliar', ['Fecha', 'Proveedor', 'Concepto', 'Actividad', 'Motivo', 'Importe'], F2)}
+    <h3>3. Compras del extracto no conciliadas</h3>${tablaInf('Compras sin ticket', ['Fecha', 'Comercio', 'Localidad', 'Motivo', 'Importe'], F3)}
+    <h3>4. Liquidación mensual</h3>${tablaInf('Liquidación', ['Compras de', 'Se carga en cuenta', 'Total'], Object.entries(meses).sort().map(([k, v]) => [nm(k), 'día 5 de ' + nm(mesSig(k)), -v]))}`;
+    mostrarInforme($('infCaja'), nom, html);
+  };
+  $('bInfC').onclick = () => informe(false);
+  if ($('bGT')) $('bGT').onclick = async () => { $('bGT').disabled = true; let n = 0; for (const x of document.querySelectorAll('#resC input[data-t]:checked')) { const p = pares[+x.dataset.t]; p.r.estado = 'conciliado'; p.r.cbanco = datosConc({ f: p.t.f, c: p.t.c, l: p.t.l }, p.t.i, { via: 'tarjeta ···' + EXT.u4 }); await G('registros', p.r); n++ } toast(`${n} registro(s) conciliados`); $('bGT').textContent = 'Guardado ✓'; $('bInfC').textContent = 'Ver informe'; informe(true) };
 }
 
 // ============================================================
@@ -759,7 +903,7 @@ async function editorMem() {
   <div class="g2"><div><label for="mmMod">Modalidad</label><select id="mmMod" ${ro ? 'disabled' : ''}>${MODS.map(x => opt(x, x, x === a.mod)).join('')}</select></div><div><label for="mmTipo">Tipo</label><select id="mmTipo" ${ro ? 'disabled' : ''}>${opt('competicion', 'Competición', a.tipo !== 'otros')}${opt('otros', 'Otros (concentración/entrenamiento)', a.tipo === 'otros')}</select></div></div>
   ${a.tipo === 'competicion' ? `<h3>Equipos participantes</h3><div id="eqs">${m.equipos.map(eqH).join('')}</div>${ro ? '' : '<button class="btn sec peq" id="bAddEq">+ Añadir equipo</button>'}` : `<h3>Jugadores que asistieron</h3>${chk(jug, m.asis, 'asis')}`}
   <h3>Técnicos y delegados que acudieron</h3>${stf.length ? chk(stf, m.staff, 'staff') : '<p class="aviso">No hay técnicos ni delegados en la plantilla.</p>'}
-  <h3>Fotos (mínimo 1, máximo 4)</h3><div class="fotos">${m.fotos.map((id, k) => `<div>${FOTOS[id] ? `<img src="${FOTOS[id]}" alt="Foto ${k + 1}">` : '<div class="aviso">Cargando…</div>'}${ro ? '' : `<button data-qf="${k}" aria-label="Quitar foto">✕</button>`}</div>`).join('')}</div>
+  <h3>Fotos (mínimo 1, máximo 4)</h3><div class="fotos">${m.fotos.map((id, k) => `<div>${FOTOS[id] ? `<img src="${FOTOS[id]}" alt="Foto ${k + 1}" data-zoomimg="">` : '<div class="aviso">Cargando…</div>'}${ro ? '' : `<button data-qf="${k}" aria-label="Quitar foto">✕</button>`}</div>`).join('')}</div>
   ${m.fotos.length < 4 && !ro ? '<label class="btn sec peq" style="margin:8px 0 0;color:var(--azt)">Añadir foto<input type="file" accept="image/*" id="iFA" class="oculto"></label>' : ''}${m.fotos.length ? '' : '<p class="aviso estado-no">Falta al menos una foto</p>'}
   <div class="botones">${ro ? '' : '<button class="btn" id="bGM">Guardar</button>'}</div>${ro ? '<p class="aviso">Temporada cerrada: solo consulta.</p>' : ''}</div>`);
   const leer = () => {
@@ -830,7 +974,7 @@ const perTxt = () => MF.per === 'temp' ? MF.val : 'AÑO ' + MF.val;
 const filtTxt = () => [MF.cat, MF.ori === 'España' ? 'En España' : MF.ori === 'Ext' ? 'Fuera de España' : '', MF.mod, MF.rep].filter(Boolean).join(' · ');
 const chPag = t => `<div class="ch"><span>${esc(CLUB.nombre)}</span><span>${esc(t)}</span></div>`;
 const rangoF = a => { const i = a.ini.split('-'), f = a.fin.split('-'); return a.ini === a.fin ? `${i[2]}/${i[1]}/${i[0]}` : i[1] === f[1] ? `${i[2]}-${f[2]}/${f[1]}/${f[0]}` : `${i[2]}/${i[1]}-${f[2]}/${f[1]}/${f[0]}` };
-function galeria(a) { const fs = (a.mem?.fotos || []).map(id => FOTOS[id]).filter(Boolean); if (!fs.length) return ''; return `<div class="fg fg${fs.length}">${fs.map(s => `<img src="${s}" alt="">`).join('')}</div>` }
+function galeria(a) { const fs = (a.mem?.fotos || []).map(id => FOTOS[id]).filter(Boolean); if (!fs.length) return ''; return `<div class="fg fg${fs.length}">${fs.map(s => `<img src="${s}" alt="Foto" data-zoomimg="">`).join('')}</div>` }
 function docDep(sel) {
   const S = CFG.mem.secD; const tit = CFG.mem.titD.replace('{periodo}', perTxt()); const temps = [...new Set(sel.map(a => tempDe(a.ini)))];
   const pl = PERS.filter(p => (p.temps || []).some(t => temps.includes(t)));
@@ -1082,7 +1226,7 @@ VISTAS.cgestion = async function () {
   document.querySelectorAll('select[data-map]').forEach(s => s.onchange = () => { const [t, i, k] = s.dataset.map.split('|'); const c = (t === 'g' ? CFG.gasto : CFG.ingreso)[+i]; c[k] = s.value; guardarCfg(`«${c.n}» → ${s.value} (${k.toUpperCase()})`); toast('Correspondencia guardada') });
   document.querySelectorAll('button[data-k]').forEach(b => b.onclick = async () => { const a = CFG[b.dataset.k], v = a[+b.dataset.i]; if (typeof v === 'object') { if (REG.some(r => r.conc === v.n)) { v.activo = !v.activo; toast(v.activo ? 'Reactivado' : 'En uso: se desactiva, no se borra') } else a.splice(+b.dataset.i, 1); await guardarCfg(`Lista ${b.dataset.k}: ${v.n}`) } else { a.splice(+b.dataset.i, 1); await guardarCfg(`Quitado de ${b.dataset.k}: ${v}`) } VISTAS.cgestion() });
   document.querySelectorAll('input[data-add]').forEach(x => x.onkeydown = async e => { if (e.key !== 'Enter' || !x.value.trim()) return; const k = x.dataset.add, v = x.value.trim(); if (k === 'gasto') CFG.gasto.push({ n: v, pmd: 'Otros gastos', kir: 'Otros gastos', gv: 'Otros gastos', res: 'Otros gastos', activo: true }); else if (k === 'ingreso') CFG.ingreso.push({ n: v, pmd: 'Otros ingresos', kir: 'Otros ingresos', gv: 'Otros ingresos', activo: true }); else { CFG[k].push(k === 'monedas' ? v.toUpperCase() : v); if (k !== 'monedas') CFG[k].sort((a, b) => a.localeCompare(b, 'es')) } await guardarCfg(`Añadido a ${k}: ${v}`); VISTAS.cgestion() });
-  ['cfD', 'cfT'].forEach(i => $(i).onchange = () => { CFG.conc.dias = +$('cfD').value || 10; CFG.conc.tol = +$('cfT').value || 0.02; guardarCfg('Parámetros de conciliación'); toast('Guardado') });
+  ['cfD', 'cfT'].forEach(i => $(i).onchange = () => { CFG.conc.dias = +$('cfD').value || 15; CFG.conc.tol = +$('cfT').value || 0.02; guardarCfg('Parámetros de conciliación'); toast('Guardado') });
 };
 VISTAS.cmemorias = function () {
   const adm = esAdmin(), C = CFG.mem, dis = adm ? '' : 'disabled';
