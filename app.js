@@ -1,0 +1,1052 @@
+// ============================================================
+//  App C.H. Txuri-Berri · v3
+//  © 2026 C.H. Txuri-Berri
+// ============================================================
+import { CONFIG } from './config.js';
+
+const DEMO = !CONFIG.firebase.apiKey || CONFIG.firebase.apiKey.startsWith('PEGAR');
+const $ = i => document.getElementById(i);
+const esc = s => (s ?? '').toString().replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const eur = (n, m = 'EUR') => { try { return new Intl.NumberFormat('es-ES', { style: 'currency', currency: m }).format(n || 0) } catch { return (n || 0).toFixed(2) + ' ' + m } };
+const r2 = n => Math.round((n + Number.EPSILON) * 100) / 100;
+const fF = s => s ? s.split('-').reverse().join('/') : '';
+const hoyStr = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10) };
+const HOY = hoyStr();
+const dd = (a, b) => Math.round(Math.abs(new Date(a) - new Date(b)) / 864e5);
+const opt = (v, t, s) => `<option value="${esc(v)}"${s ? ' selected' : ''}>${esc(t ?? v)}</option>`;
+const nid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const LOGO = 'logo.png';
+function toast(t) { const e = $('toast'); e.textContent = t; e.classList.add('ver'); clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove('ver'), 2800) }
+function dialogo(html, botones) { return new Promise(res => { $('dlgC').innerHTML = html; $('dlgB').innerHTML = botones.map((b, i) => `<button class="btn ${b.c || ''}" data-i="${i}">${esc(b.t)}</button>`).join(''); const d = $('dlg'); $('dlgB').querySelectorAll('button').forEach(x => x.onclick = () => { const v = typeof botones[+x.dataset.i].v === 'function' ? botones[+x.dataset.i].v() : botones[+x.dataset.i].v; d.close(); res(v) }); d.showModal() }) }
+const confirmar = (t, si = 'Sí', no = 'Cancelar', c = '') => dialogo(`<p>${t}</p>`, [{ t: no, c: 'sec', v: false }, { t: si, c, v: true }]);
+
+// ===== temporadas =====
+const tempDe = f => { const y = +f.slice(0, 4), m = +f.slice(5, 7); const a = m >= 8 ? y : y - 1; return `${a}-${String((a + 1) % 100).padStart(2, '0')}` };
+const TACT = tempDe(HOY);
+const abierta = t => +t.slice(0, 4) >= +TACT.slice(0, 4) - 1;
+const tempsLista = () => { const a = +TACT.slice(0, 4); const s = new Set([TACT]); for (let y = a + 1; y >= 2022; y--) s.add(`${y}-${String((y + 1) % 100).padStart(2, '0')}`); [...ACT.map(x => x.ini), ...REG.map(x => x.f)].forEach(f => f && s.add(tempDe(f))); return [...s].sort().reverse() };
+const tempPMD = f => { const y = +f.slice(0, 4), m = +f.slice(5, 7); const a = m >= 9 ? y : y - 1; return `${a}-${String((a + 1) % 100).padStart(2, '0')}` };
+const MESES_T = t => { const y = +t.slice(0, 4); return Array.from({ length: 12 }, (_, k) => `${k < 5 ? y : y + 1}-${String((k + 7) % 12 + 1).padStart(2, '0')}`) };
+const NOM_MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+const nomMes = ym => NOM_MES[+ym.slice(5, 7) - 1];
+
+// ===== países =====
+const ISO = 'ES AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS XK YE YT ZA ZM ZW'.split(' ');
+const PAISES = (() => { let dn; try { dn = new Intl.DisplayNames(['es'], { type: 'region' }) } catch { } const l = ISO.map(c => { try { return dn ? dn.of(c) : c } catch { return c } }); const [es, ...r] = l; return [es, ...r.sort((a, b) => a.localeCompare(b, 'es'))] })();
+const selPais = (id, v) => `<select id="${id}">${PAISES.map(p => opt(p, p, p === (v || 'España'))).join('')}</select>`;
+const MODS = ['Masculino', 'Femenino', 'Dobles mixto', 'Mixto'];
+
+// ===== configuración por defecto =====
+const CFG_DEF = () => ({
+  justificantes: ['Abono', 'Factura', 'Otros', 'Recibo', 'Ticket'],
+  categorias: ['Competición', 'Concentración', 'Entrenamiento', 'Gestión del club', 'Torneo'],
+  gasto: [
+    ['Adelanto jugadores', 'Otros gastos', 'Otros gastos', 'Otros gastos', 'Adelanto jugadores'],
+    ['Alojamiento', 'Alojamiento', 'Alojamiento', 'Alojamiento', 'Alojamiento'],
+    ['Alquiler instalación', 'Alquiler instalaciones', 'Alquiler instalaciones', 'Otros gastos', 'Alquiler instalaciones'],
+    ['Desplazamiento', 'Desplazamiento', 'Desplazamiento', 'Desplazamiento', 'Desplazamiento'],
+    ['Devoluciones', 'Otros gastos', 'Otros gastos', 'Otros gastos', 'Otros gastos'],
+    ['Equipaciones', 'Material deportivo', 'Material deportivo', 'Otros gastos', 'Material deportivo'],
+    ['Fianzas', 'Fianzas', 'Fianzas', 'Otros gastos', 'Fianzas'],
+    ['Gastos / comisiones', 'Otros gastos', 'Otros gastos', 'Otros gastos', 'Otros gastos'],
+    ['Inscripción', 'Inscripciones', 'Inscripción', 'Otros gastos', 'Inscripciones'],
+    ['Licencias', 'Licencias deportivas', 'Licencias', 'Otros gastos', 'Licencias deportivas'],
+    ['Manutención', 'Manutención', 'Dietas', 'Otros gastos', 'Manutención'],
+    ['Material deportivo', 'Material deportivo', 'Material deportivo', 'Otros gastos', 'Material deportivo'],
+    ['Otros gastos', 'Otros gastos', 'Otros gastos', 'Otros gastos', 'Otros gastos']].map(([n, pmd, kir, gv, res]) => ({ n, pmd, kir, gv, res, activo: true })),
+  ingreso: [
+    ['Cuotas socios y deportistas', 'Cuotas socios y deportistas', 'Cuotas', 'Aportación de la entidad solicitante'],
+    ['Patrocinio privado', 'Patrocinio privado', 'Patrocinio privado', 'Aportaciones de entidades privadas'],
+    ['Subvención PMD', 'Subvención PMD', 'Subvención PMD', 'Aportaciones de entes públicos'],
+    ['Subvención Kirolgi', 'Subvención Kirolgi', 'Fundación Kirolgi', 'Aportaciones de entidades privadas'],
+    ['Subvención Gobierno Vasco', 'Subvención GV', 'Subvención Gobierno Vasco', 'Aportaciones de entes públicos'],
+    ['RFEDH', 'RFEDH', 'RFEDH', 'Aportaciones de entes públicos'],
+    ['Devoluciones de fianzas', 'Devoluciones fianzas', 'Otros ingresos', 'Otros ingresos'],
+    ['Otros ingresos', 'Otros ingresos', 'Otros ingresos', 'Otros ingresos']].map(([n, pmd, kir, gv]) => ({ n, pmd, kir, gv, activo: true })),
+  monedas: ['EUR', 'CHF', 'CZK', 'DKK', 'SEK', 'USD', 'CAD'],
+  conc: { dias: 10, tol: 0.02 },
+  mem: {
+    agr: ['Federación Guipuzcoana de Deportes de Invierno', 'Federación Vasca de Deportes de Invierno', 'Patronato Municipal de Deportes, Donostia', 'Servicio de Deportes de la Diputación Foral de Guipúzcoa', 'Departamento de Educación, Política Lingüística y Cultura del Gobierno Vasco'],
+    titD: 'MEMORIA {periodo} CURLING', titE: 'MEMORIA ECONÓMICA {periodo}',
+    secD: { Portada: true, 'Licencias y técnicos': true, 'Planificación': true, 'Resumen de resultados': true, 'Resultados': true, 'Agradecimientos': true },
+    secE: { Portada: true, 'Resumen': true, 'Cuenta de resultados': true, 'Financiación': true, 'Coste por actividad': true, 'España / extranjero, modalidad y representación': true, 'Presupuesto': true, 'Evolución mensual': true, 'Pendientes': true, 'Conclusiones': true }
+  },
+  cuotas: {}
+});
+const CLUB_DEF = () => ({ nombre: 'CLUB HIELO TXURI BERRI CURLING', cif: '', dir: 'Paseo de Anoeta 24 (Palacio del Hielo)', cp: '20014 DONOSTIA-SAN SEBASTIÁN', tel: '626479629', email: 'txuriberri_curling@hotmail.com' });
+const PMD_G = ['Desplazamiento', 'Alojamiento', 'Manutención', 'Inscripciones', 'Alquiler instalaciones', 'Licencias deportivas', 'Material deportivo', 'Fianzas', 'Otros gastos'];
+const PMD_I = ['Cuotas socios y deportistas', 'Patrocinio privado', 'Subvención Kirolgi', 'Subvención PMD', 'Subvención GV', 'RFEDH', 'Devoluciones fianzas', 'Otros ingresos'];
+const KIR_G = [['Licencias', 'Jokalarien lizentziak', 'Licencias de los jugadores'], ['Inscripción', 'Lehiaketan taldeen izenematea', 'Inscripción equipos en la competición'], ['Alquiler instalaciones', 'Instalazioetako alokaerak', 'Alquiler instalaciones'], ['Alojamiento', 'Ostatua', 'Alojamiento'], ['Desplazamiento', 'Garraio gastuak', 'Desplazamiento'], ['Dietas', 'Dietak', 'Dietas'], ['Otros gastos', 'Beste gastuak', 'Otros gastos'], ['Fianzas', 'Fidantzak', 'Fianzas'], ['Material deportivo', 'Kirol ekipamenduak', 'Material deportivo']];
+const KIR_I = [['Cuotas', 'Bazkide edo kirolarien kuotak', 'Cuotas de socios y deportistas'], ['Patrocinio privado', 'Babeslegoa', 'Patrocinio privado'], ['Subvención Ayuntamiento', 'Udalaren diru laguntza', 'Subvención Ayuntamiento'], ['Subvención PMD', 'KUPen diru laguntza', 'Subvención PMD'], ['Fundación Kirolgi', 'Fundación Kirolgi', 'Fundación Kirolgi'], ['Subvención Gobierno Vasco', 'Eusko Jaurlaritzaren dirulaguntza', 'Subvención Gobierno Vasco'], ['RFEDH', 'RFEDH', 'RFEDH'], ['Otros ingresos', 'Beste diru-sarrerak', 'Otros ingresos']];
+const GV_G = ['Desplazamiento', 'Alojamiento', 'Otros gastos'];
+const RES_C = ['Desplazamiento', 'Alojamiento', 'Manutención', 'Inscripciones', 'Alquiler instalaciones', 'Licencias deportivas', 'Material deportivo', 'Fianzas', 'Adelanto jugadores', 'Otros gastos'];
+
+// ===== estado en memoria =====
+let CFG = CFG_DEF(), CLUB = CLUB_DEF();
+let ACT = [], REG = [], MED = [], USR = [], PERS = [], PRES = {}, CUO = {}, CAL = [];
+let usuario = null, rol = 'usuario';
+const cg = n => CFG.gasto.find(c => c.n === n) || CFG.gasto.at(-1);
+const ci = n => CFG.ingreso.find(c => c.n === n) || CFG.ingreso.at(-1);
+const esPrincipal = () => (usuario?.email || '').toLowerCase() === CONFIG.adminPrincipal.toLowerCase();
+const puedeInterna = () => rol === 'miembro' || rol === 'admin';
+const esAdmin = () => rol === 'admin';
+const actN = id => ACT.find(a => a.id === id)?.nombre || '—';
+const medio = id => MED.find(x => x.id === id);
+const medN = id => { const m = medio(id); return m ? `···${m.u4} ${m.tit}` : '' };
+const titDe = m => m.titular === 'club' ? 'Club' : m.titular === 'clubpersona' ? `Club - ${m.persona}` : (m.persona || '');
+const pn = id => PERS.find(p => p.id === id)?.n || '';
+const pnCorto = id => pn(id).split(' ')[0];
+
+// ===== Firebase =====
+let fb = null;
+const limpio = o => JSON.parse(JSON.stringify(o, (k, v) => v === undefined ? null : v));
+async function guardar(col, obj) { if (DEMO) return; const { id, ...d } = obj; await fb.setDoc(fb.doc(fb.db, col, id), limpio(d)) }
+async function borrar(col, id) { if (DEMO) return; await fb.deleteDoc(fb.doc(fb.db, col, id)) }
+async function lista(col) { if (DEMO) return []; const s = await fb.getDocs(fb.collection(fb.db, col)); return s.docs.map(d => ({ id: d.id, ...d.data() })) }
+async function leerDoc(col, id) { if (DEMO) return null; const s = await fb.getDoc(fb.doc(fb.db, col, id)); return s.exists() ? s.data() : null }
+function fallo(e) { console.error(e); toast('No se pudo guardar: ' + (e.code === 'permission-denied' ? 'sin permiso (¿temporada cerrada o rol?)' : e.message)) }
+const G = (col, obj) => guardar(col, obj).catch(fallo);
+// actividades: se guardan también en «calendario» (copia pública con los datos básicos)
+const pubAct = a => ({ id: a.id, nombre: a.nombre, ini: a.ini, fin: a.fin, lugar: a.lugar, pais: a.pais, mod: a.mod, tipo: a.tipo, cat: a.cat, rep: a.rep });
+async function guardarAct(a) { await guardar('actividades', a); if (!a.fija) await guardar('calendario', pubAct(a)) }
+async function borrarAct(a) { await borrar('actividades', a.id); await borrar('calendario', a.id).catch(() => { }) }
+async function guardarCfg(motivo) { if (motivo) await G('historial', { id: nid(), f: new Date().toISOString(), por: usuario.nombre, que: motivo }); return G('config', { id: 'app', cfg: CFG, club: CLUB }) }
+
+async function cargarInterna() {
+  if (DEMO) { asegurarSinEvento(); return }
+  const [cfg, a, r, m, u, p, pr, cu] = await Promise.all([leerDoc('config', 'app'), lista('actividades'), lista('registros'), lista('mediosPago'), lista('usuarios').catch(() => []), lista('personas'), lista('presupuestos'), lista('cuotas')]);
+  if (cfg) { const d = CFG_DEF(); CFG = { ...d, ...cfg.cfg, mem: { ...d.mem, ...(cfg.cfg?.mem || {}) } }; CLUB = { ...CLUB_DEF(), ...cfg.club } }
+  else if (esAdmin()) await guardarCfg();
+  ACT = a; REG = r; MED = m; USR = u; PERS = p;
+  PRES = {}; pr.forEach(d => Object.assign(PRES, d.acts || {}));
+  CUO = {}; cu.forEach(d => CUO[d.id] = d.pagos || {});
+  asegurarSinEvento();
+}
+function asegurarSinEvento() {
+  [TACT, `${+TACT.slice(0, 4) - 1}-${TACT.slice(2, 4)}`].forEach(t => {
+    const id = 'sinevento-' + t;
+    if (!ACT.find(a => a.id === id)) { const y = +t.slice(0, 4); const a = { id, nombre: 'Gastos sin evento', fija: true, tipo: 'otros', cat: 'Gestión del club', mod: '—', rep: 'Club', lugar: '—', pais: 'España', ini: `${y}-08-01`, fin: `${y + 1}-07-31`, mem: { equipos: [], asis: [], staff: [], fotos: [] } }; ACT.push(a); if (puedeInterna()) guardarAct(a).catch(fallo) }
+  });
+}
+
+// ===== autenticación =====
+async function iniciar() {
+  $('carga').classList.add('oculto');
+  if (DEMO) { $('banner').classList.remove('oculto'); usuario = { uid: 'demo', nombre: 'Modo prueba', email: CONFIG.adminPrincipal }; rol = 'admin'; await cargarInterna(); return ir('inicio') }
+  const V = '11.0.2';
+  const app = await import(`https://www.gstatic.com/firebasejs/${V}/firebase-app.js`);
+  const auth = await import(`https://www.gstatic.com/firebasejs/${V}/firebase-auth.js`);
+  const fs = await import(`https://www.gstatic.com/firebasejs/${V}/firebase-firestore.js`);
+  const a = app.initializeApp(CONFIG.firebase);
+  fb = { ...auth, ...fs, auth: auth.getAuth(a), db: fs.getFirestore(a) };
+  $('bEntrar').onclick = async () => { try { await fb.signInWithEmailAndPassword(fb.auth, $('lEmail').value.trim(), $('lPass').value) } catch (e) { toast(errAuth(e)) } };
+  $('bCrear').onclick = async () => {
+    if ($('bloqueNombre').classList.contains('oculto')) { $('bloqueNombre').classList.remove('oculto'); $('bCrear').textContent = 'Confirmar registro'; $('lNombre').focus(); return }
+    if (!$('lNombre').value.trim()) return toast('Escribe tu nombre');
+    try { const c = await fb.createUserWithEmailAndPassword(fb.auth, $('lEmail').value.trim(), $('lPass').value); await fb.updateProfile(c.user, { displayName: $('lNombre').value.trim() }); await perfil(c.user) } catch (e) { toast(errAuth(e)) }
+  };
+  $('bGoogle').onclick = async () => { try { await fb.signInWithPopup(fb.auth, new fb.GoogleAuthProvider()) } catch (e) { toast(errAuth(e)) } };
+  $('bOlvido').onclick = async e => { e.preventDefault(); const em = $('lEmail').value.trim(); if (!em) return toast('Escribe tu correo arriba'); try { await fb.sendPasswordResetEmail(fb.auth, em); toast('Te hemos enviado un correo para cambiarla') } catch (er) { toast(errAuth(er)) } };
+  fb.onAuthStateChanged(fb.auth, async u => {
+    if (!u) { usuario = null; return ir('login') }
+    $('carga').classList.remove('oculto');
+    try {
+      const p = await perfil(u);
+      usuario = { uid: u.uid, nombre: p.nombre || u.displayName || u.email, email: u.email };
+      rol = esPrincipal() ? 'admin' : (p.rol || 'usuario');
+      if (puedeInterna()) await cargarInterna(); else CAL = await lista('calendario').catch(() => []);
+      ir('inicio');
+    } catch (e) { console.error(e); toast('Error al cargar: ' + e.message) }
+    $('carga').classList.add('oculto');
+  });
+}
+async function perfil(u) {
+  const ref = fb.doc(fb.db, 'usuarios', u.uid); const s = await fb.getDoc(ref);
+  if (s.exists()) return s.data();
+  const princ = (u.email || '').toLowerCase() === CONFIG.adminPrincipal.toLowerCase();
+  const d = { nombre: $('lNombre').value.trim() || u.displayName || u.email, email: u.email, rol: princ ? 'admin' : 'usuario', creado: new Date().toISOString() };
+  await fb.setDoc(ref, d); return d;
+}
+function errAuth(e) { const c = e.code || ''; if (/invalid-credential|wrong-password|user-not-found/.test(c)) return 'Correo o contraseña incorrectos'; if (c.includes('email-already')) return 'Ese correo ya está registrado'; if (c.includes('weak-password')) return 'La contraseña debe tener al menos 6 caracteres'; if (c.includes('invalid-email')) return 'Correo no válido'; if (c.includes('popup')) return 'Se cerró la ventana de Google'; if (c.includes('unauthorized-domain')) return 'Dominio no autorizado en Firebase (ver guía)'; return 'Error: ' + (e.message || c) }
+
+// ===== navegación =====
+const NOMROL = { usuario: 'Usuario', miembro: 'Miembro', admin: 'Administrador' };
+let zona = 'gestion', vista = 'registros', temp = TACT, editando = null, actMem = null, infSel = null;
+const editable = () => abierta(temp);
+const actsT = () => ACT.filter(a => tempDe(a.ini) === temp);
+const regsT = () => REG.filter(r => tempDe(r.f) === temp);
+function ir(p) {
+  ['login', 'inicio', 'zona'].forEach(x => $(x).classList.toggle('oculto', x !== p)); window.scrollTo(0, 0);
+  if (p === 'inicio') { $('iUser').textContent = `${usuario.nombre} · ${NOMROL[rol]}`; document.querySelectorAll('[data-zona] .lock').forEach(l => l.classList.toggle('oculto', puedeInterna())) }
+  if (p === 'zona') pintar();
+}
+document.querySelectorAll('[data-salir]').forEach(b => b.onclick = () => DEMO ? toast('En modo prueba no hay sesión') : fb.signOut(fb.auth));
+$('bInicio').onclick = () => ir('inicio');
+document.querySelectorAll('[data-zona]').forEach(ic => ic.onclick = ic.onkeydown = e => {
+  if (e.type === 'keydown' && e.key !== 'Enter') return;
+  if (ic.dataset.zona !== 'calendario' && !puedeInterna()) return dialogo('<h2>Zona interna</h2><p>Esta sección es solo para miembros y administradores del club. Pide acceso a un administrador.</p>', [{ t: 'Entendido', v: 1 }]);
+  zona = ic.dataset.zona; vista = ZONAS[zona].tabs[0][0]; calMes = HOY.slice(0, 7); editando = null; actMem = null; infSel = null; ir('zona');
+});
+const ZONAS = {
+  calendario: { t: 'Calendario', temp: false, tabs: [['calmes', 'Mes'], ['callista', 'Próximas']] },
+  gestion: { t: 'Gestión', temp: true, tabs: [['nuevo', 'Nuevo registro'], ['registros', 'Registros'], ['conciliar', 'Conciliar'], ['presupuestos', 'Presupuestos'], ['adelantos', 'Adelantos'], ['actividades', 'Actividades'], ['informes', 'Informes']] },
+  memorias: { t: 'Memorias', temp: true, tabs: [['mact', 'Actividades'], ['plantilla', 'Plantilla'], ['crear', 'Crear memoria']] },
+  cuotas: { t: 'Cuotas', temp: true, tabs: [['cuadricula', 'Cuotas'], ['pendientes', 'Pendientes']] },
+  ajustes: { t: 'Ajustes', temp: false, tabs: [['usuarios', 'Usuarios'], ['club', 'Datos del club'], ['socios', 'Socios y cuotas'], ['cgestion', 'Gestión'], ['cmemorias', 'Memorias']] }
+};
+function pintar() {
+  const Z = ZONAS[zona];
+  $('zTit').textContent = Z.t; $('zUser').textContent = `${zona === 'calendario' ? 'Actividades del club' : 'Zona interna'} · ${NOMROL[rol]}`;
+  $('tabs').innerHTML = Z.tabs.map(([v, t]) => `<button data-v="${v}" class="${v === vista ? 'on' : ''}">${t}</button>`).join('');
+  $('tabs').querySelectorAll('button').forEach(b => b.onclick = () => { vista = b.dataset.v; editando = null; actMem = null; infSel = null; pintar(); window.scrollTo(0, 0) });
+  const muestraT = Z.temp && vista !== 'crear';
+  $('barTemp').classList.toggle('oculto', !muestraT);
+  $('selTemp').innerHTML = tempsLista().map(t => opt(t, t, t === temp)).join('');
+  $('selTemp').onchange = () => { temp = $('selTemp').value; actMem = null; editando = null; pintar() };
+  $('estTemp').innerHTML = temp === TACT ? '<span class="chip ok">Actual</span>' : abierta(temp) ? (+temp.slice(0, 4) > +TACT.slice(0, 4) ? '<span class="chip inf">Próxima</span>' : '<span class="chip pend">Anterior · editable</span>') : '<span class="chip mal">Cerrada</span>';
+  $('avisoCerrada').classList.toggle('oculto', editable() || !muestraT);
+  VISTAS[vista]();
+}
+const V = html => { $('vista').innerHTML = html };
+const VISTAS = {};
+
+// ===== zoom =====
+const ZM = (() => { try { return JSON.parse(localStorage.getItem('txb_zoom') || '{}') } catch { return {} } })();
+function zoomUI(inner, acciones = '') { return `<div class="zbar"><button class="btn sec peq" data-z="-" aria-label="Reducir">−</button><button class="btn sec peq" data-z="+" aria-label="Ampliar">+</button><button class="btn sec peq" data-z="fit">Ajustar</button><button class="btn sec peq" data-z="1">100 %</button><span class="aviso" id="zv"></span><span style="flex:1"></span>${acciones}</div><div class="zwrap"><div class="zin" id="zin">${inner}</div></div>` }
+function initZoom(k) {
+  const zin = $('zin'), zw = document.querySelector('.zwrap'); if (!zin) return;
+  const set = z => { z = Math.max(.25, Math.min(2.5, z)); ZM[k] = z; zin.style.zoom = z; $('zv').textContent = Math.round(z * 100) + ' %'; try { localStorage.setItem('txb_zoom', JSON.stringify(ZM)) } catch { } };
+  const fit = () => { zin.style.zoom = 1; set(Math.min(1, zw.clientWidth / zin.scrollWidth)) };
+  document.querySelectorAll('[data-z]').forEach(b => b.onclick = () => { const v = b.dataset.z; if (v === 'fit') fit(); else if (v === '1') set(1); else set((ZM[k] || 1) + (v === '+' ? .1 : -.1)) });
+  ZM[k] ? set(ZM[k]) : fit();
+}
+
+// ===== exportar =====
+const tdn = (v, extra = '') => `<td class="n" data-t="n" data-v="${r2(v || 0)}" data-z="#,##0.00 €" ${extra}>${eur(v)}</td>`;
+function exportarExcel(nombre, hojas) {
+  const wb = XLSX.utils.book_new(); const usados = new Set();
+  const tablas = hojas || [...$('zin').querySelectorAll('table')].map((t, i) => [t.dataset.hoja || ('Hoja ' + (i + 1)), t]);
+  tablas.forEach(([n, t]) => { let nm = n.replace(/[\\\/?*\[\]:]/g, '').slice(0, 31) || 'Hoja'; let k = 2; while (usados.has(nm)) nm = nm.slice(0, 28) + ' ' + k++; usados.add(nm); XLSX.utils.book_append_sheet(wb, XLSX.utils.table_to_sheet(t), nm) });
+  XLSX.writeFile(wb, nombre.replace(/[^\w\- ]+/g, '_') + '.xlsx');
+}
+async function exportarPDF(nombre, horizontal) {
+  const z = document.createElement('div'); z.className = 'export'; z.innerHTML = $('zin').innerHTML; if (horizontal) z.style.width = '1080px';
+  z.querySelectorAll('[contenteditable]').forEach(e => e.removeAttribute('contenteditable'));
+  z.querySelectorAll('button,.cerrada,.seg').forEach(e => e.remove());
+  toast('Generando PDF…');
+  try {
+    const logo = await logoData();
+    await html2pdf().set({ margin: [24, 8, 22, 8], filename: nombre.replace(/[^\w\- ]+/g, '_') + '.pdf', image: { type: 'jpeg', quality: .95 }, html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff' }, jsPDF: { unit: 'mm', format: 'a4', orientation: horizontal ? 'landscape' : 'portrait' }, pagebreak: { mode: ['css', 'legacy'], avoid: ['tr', '.item', '.barrow'] } })
+      .from(z).toPdf().get('pdf').then(pdf => {
+        const n = pdf.internal.getNumberOfPages(), W = pdf.internal.pageSize.getWidth(), H = pdf.internal.pageSize.getHeight();
+        const pie = [CLUB.nombre, CLUB.dir, CLUB.cp, [CLUB.tel ? 'Tfno. ' + CLUB.tel : '', CLUB.email ? 'E-mail: ' + CLUB.email : ''].filter(Boolean).join(' - ')].filter(Boolean);
+        for (let i = 1; i <= n; i++) {
+          pdf.setPage(i);
+          if (logo) pdf.addImage(logo, 'PNG', 8, 4, 16, 16);
+          pdf.setDrawColor(31, 78, 156); pdf.setLineWidth(.4); pdf.line(8, 21, W - 8, 21);
+          pdf.setFontSize(8); pdf.setTextColor(31, 78, 156); pdf.text(nombre, W - 8, 13, { align: 'right' });
+          pdf.setDrawColor(217, 222, 232); pdf.line(8, H - 19, W - 8, H - 19);
+          pdf.setFontSize(7); pdf.setTextColor(60, 70, 85); pie.forEach((t, k) => pdf.text(t, W / 2, H - 15 + k * 3.3, { align: 'center' }));
+          pdf.text(`${i} / ${n}`, W - 8, H - 5, { align: 'right' });
+        }
+      }).save();
+  } catch (e) { toast('No se pudo generar el PDF: ' + e.message) }
+}
+let _logo = null;
+async function logoData() { if (_logo) return _logo; try { const img = new Image(); img.src = LOGO; await img.decode(); const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 256, 256); x.drawImage(img, 0, 0, 256, 256); _logo = c.toDataURL('image/png') } catch { _logo = '' } return _logo }
+const botonesExp = (pdf = true, xls = true) => `${pdf ? '<button class="btn peq" id="bPDF">PDF</button>' : ''}${xls ? '<button class="btn peq verde" id="bXLS">Excel</button>' : ''}`;
+function enlazarExp(nombre, horizontal, xls = true) { if ($('bPDF')) $('bPDF').onclick = () => exportarPDF(nombre, horizontal); if ($('bXLS')) $('bXLS').onclick = () => exportarExcel(nombre) }
+const cab = (t, sub) => `<div class="cab"><img src="${LOGO}" alt=""><div><b>${esc(t)}</b><span class="aviso">${esc(CLUB.nombre)} · ${esc(sub)}</span></div></div>`;
+
+// ===== Apps Script (IA y fotos a Drive) =====
+async function script(cuerpo) {
+  if (DEMO || !CONFIG.scriptUrl) throw new Error('Apps Script no configurado');
+  const idToken = await fb.auth.currentUser.getIdToken();
+  const r = await fetch(CONFIG.scriptUrl, { method: 'POST', body: JSON.stringify({ ...cuerpo, idToken }) });
+  const j = await r.json(); if (!j.ok) throw new Error(j.error || 'Error del script'); return j;
+}
+function comprimir(file, max = 1600, q = .82) { return new Promise((res, rej) => { const img = new Image(); img.onload = () => { const k = Math.min(1, max / Math.max(img.width, img.height)); const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); res(c.toDataURL('image/jpeg', q)) }; img.onerror = rej; img.src = URL.createObjectURL(file) }) }
+
+// ============================================================
+//  GESTIÓN · registros, formulario, actividades, presupuestos, adelantos
+// ============================================================
+let fAct = '', fEst = '', fTipo = '', fQ = '';
+const estadoR = r => r.estado === 'conciliado' ? 'conciliado' : r.personal ? 'personal' : 'pendiente';
+const chipEstado = r => ({ conciliado: '<span class="chip ok">Conciliado</span>', personal: '<span class="chip mal">Tarjeta personal · reintegro</span>', pendiente: '<span class="chip pend">Sin conciliar</span>' })[estadoR(r)];
+VISTAS.registros = function () {
+  const l = regsT().filter(r => (!fAct || r.act === fAct) && (!fEst || estadoR(r) === fEst) && (!fTipo || r.mov === fTipo) && (!fQ || [r.prov, r.marca, r.cif, r.num, r.tipo, r.conc].join(' ').toLowerCase().includes(fQ.toLowerCase()))).sort((a, b) => b.f.localeCompare(a.f));
+  const g = l.filter(r => r.mov === 'gasto' && r.moneda === 'EUR').reduce((s, r) => s + r.total, 0), i = l.filter(r => r.mov === 'ingreso' && r.moneda === 'EUR').reduce((s, r) => s + r.total, 0);
+  V(`<div class="kpis"><div><b>${eur(g)}</b><small>Gastos</small></div><div><b>${eur(i)}</b><small>Ingresos</small></div><div><b style="color:${i - g >= 0 ? 'var(--verde)' : 'var(--rojo)'}">${eur(i - g)}</b><small>Resultado</small></div><div><b>${l.filter(r => r.estado !== 'conciliado').length}</b><small>Sin conciliar</small></div></div>
+  <div class="card"><div class="g2"><div><label for="fa">Actividad</label><select id="fa">${opt('', 'Todas')}${actsT().map(a => opt(a.id, a.nombre, a.id === fAct)).join('')}</select></div>
+  <div><label for="fe">Estado</label><select id="fe">${[['', 'Todos'], ['pendiente', 'Sin conciliar'], ['conciliado', 'Conciliados'], ['personal', 'Tarjeta personal']].map(([v, t]) => opt(v, t, v === fEst)).join('')}</select></div>
+  <div><label for="ft">Tipo</label><select id="ft">${[['', 'Gastos e ingresos'], ['gasto', 'Gastos'], ['ingreso', 'Ingresos']].map(([v, t]) => opt(v, t, v === fTipo)).join('')}</select></div>
+  <div><label for="fq">Buscar</label><input id="fq" value="${esc(fQ)}" placeholder="Proveedor, CIF, nº…"></div></div></div>
+  ${l.map(r => `<div class="item click" data-id="${r.id}"><div class="l1"><span>${esc(r.marca || r.prov)}</span><span class="imp" style="color:${r.mov === 'ingreso' ? 'var(--verde)' : 'inherit'}">${r.mov === 'ingreso' ? '+' : '−'}${eur(r.total, r.moneda)}</span></div>
+  <div class="l2">${fF(r.f)} · ${esc(r.conc)}${r.tipo ? ' (' + esc(r.tipo) + ')' : ''} · ${esc(actN(r.act))}</div>
+  <div class="l2">${r.mov === 'ingreso' ? '<span class="chip inf">Ingreso</span> ' : ''}${chipEstado(r)} ${r.adelanto ? (r.adelanto.devuelto >= r.total ? '<span class="chip ok">Adelanto devuelto</span>' : '<span class="chip mal">Adelanto pendiente</span>') : ''} ${r.u4 ? '···' + esc(r.u4) + ' ' + esc(r.nombreTit) : ''}${r.fotoUrl ? ' · 📷' : ''}</div></div>`).join('') || '<p class="aviso">No hay registros con esos filtros.</p>'}`);
+  $('fa').onchange = e => { fAct = e.target.value; VISTAS.registros() }; $('fe').onchange = e => { fEst = e.target.value; VISTAS.registros() }; $('ft').onchange = e => { fTipo = e.target.value; VISTAS.registros() };
+  $('fq').oninput = e => { fQ = e.target.value; clearTimeout(window._q); window._q = setTimeout(() => { VISTAS.registros(); const q = $('fq'); q.focus(); q.setSelectionRange(q.value.length, q.value.length) }, 400) };
+  document.querySelectorAll('.item[data-id]').forEach(x => x.onclick = () => { editando = REG.find(r => r.id === x.dataset.id); vista = 'nuevo'; pintar() });
+};
+
+// ----- formulario de registro -----
+let fotoArchivo = null;
+VISTAS.nuevo = function () {
+  const r = editando || { mov: 'gasto', f: HOY, fp: HOY, just: 'Ticket', conc: 'Desplazamiento', moneda: 'EUR', act: '', medio: '' };
+  const ing = r.mov === 'ingreso'; const ro = !editable() || (r.id && !abierta(tempDe(r.f)));
+  const conceptos = (ing ? CFG.ingreso : CFG.gasto).filter(c => c.activo || c.n === r.conc).map(c => c.n).sort((a, b) => a.localeCompare(b, 'es'));
+  const otrasMon = (() => { try { return Intl.supportedValuesOf('currency').filter(c => !CFG.monedas.includes(c)) } catch { return ['GBP', 'NOK', 'PLN', 'HUF', 'RON', 'JPY', 'AUD'] } })();
+  fotoArchivo = null;
+  V(`<div class="card"><h2>${r.id ? 'Editar registro' : 'Nuevo registro'}</h2>
+  <div class="seg" id="segMov"><button data-m="gasto" class="${!ing ? 'on' : ''}">Gasto</button><button data-m="ingreso" class="${ing ? 'on' : ''}">Ingreso</button></div>
+  <h3>Foto del justificante</h3>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><label class="btn sec peq" style="margin:0;color:var(--azt)">Hacer / elegir foto<input type="file" id="iFoto" accept="image/*" capture="environment" class="oculto"></label><button class="btn peq" id="bIA" disabled>Leer con IA</button>
+  ${r.fotoMini ? `<img src="${r.fotoMini}" alt="" style="height:60px;border-radius:6px">` : ''}<img id="prevFoto" class="oculto" alt="" style="height:60px;border-radius:6px"></div>
+  <p class="aviso">La IA rellena los datos del ticket: revísalos antes de guardar.${r.fotoUrl ? ` <a href="${esc(r.fotoUrl)}" target="_blank" rel="noopener">Ver foto guardada</a>` : ''}</p>
+  <label for="cAct"><i>1</i>Actividad</label><select id="cAct">${opt('', '— Selecciona —')}${actsT().map(a => opt(a.id, a.nombre + (a.lugar && a.lugar !== '—' ? ' · ' + a.lugar : ''), a.id === r.act)).join('')}</select>
+  <div class="g2"><div><label for="cJust"><i>2</i>Justificante</label><select id="cJust">${CFG.justificantes.map(j => opt(j, j, j === r.just)).join('')}</select></div>
+  <div><label for="cConc"><i>3</i>Concepto</label><select id="cConc">${conceptos.map(c => opt(c, c, c === r.conc)).join('')}</select></div></div>
+  <div id="cajaAdel" class="oculto"><label for="cAdel">Jugador/a que recibe el adelanto</label><select id="cAdel">${opt('', '— Selecciona —')}${PERS.map(p => opt(p.n, p.n, p.n === r.adelanto?.persona)).join('')}</select></div>
+  <div class="g2"><div><label for="cTipo"><i>4</i>Tipo</label><input id="cTipo" value="${esc(r.tipo)}" placeholder="Gasolina, peaje, hotel, cena…"></div>
+  <div><label for="cNum"><i>5</i>Nº factura / ticket / recibo</label><input id="cNum" value="${esc(r.num)}"></div></div>
+  <label for="cF"><i>6</i>Fecha factura</label><input id="cF" type="date" value="${r.f}">
+  <div class="g2"><div><label for="cProv"><i>7</i>Proveedor (empresa)</label><input id="cProv" value="${esc(r.prov)}"></div><div><label for="cMarca">Nombre comercial / marca</label><input id="cMarca" value="${esc(r.marca)}"></div></div>
+  <div class="g2"><div><label for="cCif"><i>8</i>CIF / NIF</label><input id="cCif" value="${esc(r.cif)}" style="text-transform:uppercase"></div><div><label for="cFp"><i>9</i>Fecha de pago</label><input id="cFp" type="date" value="${r.fp || r.f}"></div></div>
+  <div class="g3"><div><label for="cBase"><i>10</i>Base imponible</label><input id="cBase" type="number" step="0.01" inputmode="decimal" value="${r.base ?? ''}"></div>
+  <div><label for="cIva"><i>11</i>IVA (€)</label><input id="cIva" type="number" step="0.01" inputmode="decimal" value="${r.ivaC ?? ''}"></div>
+  <div><label for="cMon"><i>12</i>Moneda</label><select id="cMon"><optgroup label="Habituales">${CFG.monedas.map(m => opt(m, m, m === r.moneda)).join('')}</optgroup><optgroup label="Resto">${otrasMon.map(m => opt(m, m, m === r.moneda)).join('')}</optgroup></select></div></div>
+  <label for="cTot"><i>13</i>Total (calculado)</label><input id="cTot" readonly>
+  <label for="cMed"><i>14</i>Tarjeta / cuenta</label><select id="cMed">${opt('', '— Selecciona —')}${MED.map(m => opt(m.id, `${m.tipo} ···${m.u4} — ${m.tit}`, m.id === r.medio)).join('')}${opt('nuevo', '+ Nueva tarjeta o cuenta…')}</select>
+  <div id="nuevoMed" class="card oculto" style="margin-top:8px;background:var(--tenue)"><div class="g2"><div><label for="mTipo">Tipo</label><select id="mTipo"><option>Tarjeta de crédito</option><option>Tarjeta de débito</option><option>Cuenta corriente</option></select></div><div><label for="mU">Últimos 4 dígitos</label><input id="mU" maxlength="4" inputmode="numeric" placeholder="3030"></div>
+  <div><label for="mT">¿A quién corresponde?</label><select id="mT"><option value="club">Club</option><option value="clubpersona">Club - persona</option><option value="persona">Persona (no es del club)</option></select></div><div><label for="mP">Nombre de la persona</label><input id="mP"></div></div></div>
+  <label for="cNom"><i>15</i>Nombre</label><input id="cNom" readonly>
+  <label for="cNotas">Notas</label><textarea id="cNotas" rows="2">${esc(r.notas)}</textarea>
+  ${r.id ? `<p class="aviso">Registrado por <b>${esc(r.por?.nombre)}</b> el ${r.en ? new Date(r.en).toLocaleString('es-ES') : ''} · ${chipEstado(r)}${r.cbanco ? ` · Banco: ${fF(r.cbanco.fecha)} «${esc(r.cbanco.concepto)}» ${eur(r.cbanco.importe)}` : ''}</p>` : ''}
+  <div class="botones">${r.id && !ro ? '<button class="btn rojo" id="bDel">Borrar</button>' : ''}${r.id && !ro && r.estado === 'conciliado' ? '<button class="btn sec" id="bDesc">Marcar sin conciliar</button>' : ''}<button class="btn sec" id="bLimp">${r.id ? 'Volver' : 'Limpiar'}</button><button class="btn" id="bSave" ${ro ? 'disabled' : ''}>Guardar</button></div>
+  ${ro ? '<p class="aviso">Temporada cerrada: solo consulta.</p>' : ''}</div>`);
+  const calc = () => {
+    const b = parseFloat($('cBase').value), iv = parseFloat($('cIva').value) || 0; $('cTot').value = isNaN(b) ? '' : eur(r2(b + iv), $('cMon').value);
+    const v = $('cMed').value, m = medio(v); $('nuevoMed').classList.toggle('oculto', v !== 'nuevo');
+    $('cNom').value = m ? m.tit : v === 'nuevo' ? titDe({ titular: $('mT').value, persona: $('mP').value.trim() || '…' }) : (r.nombreTit || '');
+    $('cajaAdel').classList.toggle('oculto', $('cConc').value !== 'Adelanto jugadores');
+  };
+  ['cBase', 'cIva', 'cMon', 'cMed', 'mT', 'mP', 'cConc'].forEach(i => { $(i).oninput = calc; $(i).onchange = calc }); calc();
+  $('mTipo').onchange = () => { if ($('mTipo').value === 'Cuenta corriente') $('mT').value = 'club'; calc() };
+  let fpTocada = r.fp && r.fp !== r.f;
+  $('cF').onchange = () => { if (!fpTocada) $('cFp').value = $('cF').value }; $('cFp').onchange = () => { fpTocada = $('cFp').value !== $('cF').value };
+  $('segMov').querySelectorAll('button').forEach(b => b.onclick = () => { editando = { ...(editando || {}), mov: b.dataset.m, f: $('cF').value, fp: $('cFp').value, act: $('cAct').value, conc: b.dataset.m === 'ingreso' ? CFG.ingreso[0].n : 'Desplazamiento', moneda: 'EUR', just: $('cJust').value }; VISTAS.nuevo() });
+  const iaOk = !DEMO && !!CONFIG.scriptUrl;
+  $('iFoto').onchange = e => { fotoArchivo = e.target.files[0] || null; if (fotoArchivo) { $('prevFoto').src = URL.createObjectURL(fotoArchivo); $('prevFoto').classList.remove('oculto') } $('bIA').disabled = !(iaOk && fotoArchivo) };
+  $('bIA').onclick = async () => {
+    $('bIA').disabled = true; $('bIA').textContent = 'Leyendo…';
+    try {
+      const data = (await comprimir(fotoArchivo)).split(',')[1];
+      const { datos: d } = await script({ accion: 'leerRecibo', imagen: data, mime: 'image/jpeg' });
+      const poner = (id, v) => { if (v !== undefined && v !== null && v !== '') { $(id).value = v; $(id).style.background = 'light-dark(#fff6c2,#4a4210)'; setTimeout(() => { if ($(id)) $(id).style.background = '' }, 1700) } };
+      poner('cF', d.fecha); if (d.fecha) $('cFp').value = d.fecha;
+      poner('cProv', d.proveedor); poner('cMarca', d.nombreComercial); poner('cCif', d.cif); poner('cNum', d.numero); poner('cTipo', d.tipo);
+      if (d.justificante && CFG.justificantes.includes(d.justificante)) $('cJust').value = d.justificante;
+      if (d.moneda && [...$('cMon').options].some(o => o.value === d.moneda)) $('cMon').value = d.moneda;
+      let base = d.base, iva = d.iva; if (base == null && typeof d.total === 'number') base = r2(d.total - (iva || 0)); if (iva == null && typeof d.total === 'number' && typeof base === 'number') iva = r2(d.total - base);
+      poner('cBase', base); poner('cIva', iva); calc();
+      toast('Datos leídos: revísalos antes de guardar');
+    } catch (e) { toast('No se pudo leer: ' + e.message) }
+    $('bIA').textContent = 'Leer con IA'; $('bIA').disabled = false;
+  };
+  $('bLimp').onclick = () => { if (r.id) vista = 'registros'; editando = null; pintar() };
+  if ($('bDel')) $('bDel').onclick = async () => { if (!await confirmar('¿Borrar este registro? No se puede deshacer.', 'Borrar', 'Cancelar', 'rojo')) return; if (r.estado === 'conciliado' && !await confirmar(`Este registro ya está conciliado con el movimiento del banco del ${fF(r.cbanco?.fecha)} «${esc(r.cbanco?.concepto)}». Si lo borras, ese movimiento quedará sin justificante. ¿Borrar igualmente?`, 'Sí, borrar', 'Cancelar', 'rojo')) return; try { await borrar('registros', r.id); REG.splice(REG.indexOf(r), 1); toast('Registro borrado'); editando = null; vista = 'registros'; pintar() } catch (e) { fallo(e) } };
+  if ($('bDesc')) $('bDesc').onclick = async () => { r.estado = 'pendiente'; delete r.cbanco; await G('registros', r); toast('Marcado sin conciliar'); VISTAS.nuevo() };
+  $('bSave').onclick = async () => {
+    if (!$('cAct').value) return toast('Elige la actividad'); if (!$('cF').value) return toast('Falta la fecha de factura');
+    if (!$('cProv').value.trim() && !$('cMarca').value.trim()) return toast('Falta el proveedor');
+    const b = parseFloat($('cBase').value); if (isNaN(b)) return toast('Falta la base imponible');
+    if (!abierta(tempDe($('cF').value))) return toast('Esa fecha es de una temporada cerrada');
+    if (ACT.find(a => a.id === $('cAct').value) && tempDe(ACT.find(a => a.id === $('cAct').value).ini) !== tempDe($('cF').value)) { if (!await confirmar('La fecha de la factura es de otra temporada distinta a la de la actividad. ¿Guardar igualmente?')) return }
+    if ($('cConc').value === 'Adelanto jugadores' && !$('cAdel').value) return toast('Elige el jugador/a del adelanto');
+    let mid = $('cMed').value, u4 = '', tit = '', personal = false;
+    if (mid === 'nuevo') {
+      const u = $('mU').value.trim(); if (!/^\d{4}$/.test(u)) return toast('Escribe los 4 últimos dígitos');
+      if ($('mT').value !== 'club' && !$('mP').value.trim()) return toast('Escribe el nombre de la persona');
+      const m = { id: nid(), tipo: $('mTipo').value, u4, titular: $('mT').value, persona: $('mT').value === 'club' ? '' : $('mP').value.trim() }; m.u4 = u; m.tit = titDe(m);
+      const g = await confirmar(`¿Quieres guardar ${m.tipo === 'Cuenta corriente' ? 'esta cuenta' : 'esta tarjeta'} (···${esc(u)}, ${esc(m.tit)}) para las siguientes veces?`, 'Sí, guardar', 'No');
+      if (g) { MED.push(m); await G('mediosPago', m); mid = m.id } else mid = '';
+      u4 = u; tit = m.tit; personal = m.titular === 'persona';
+    } else if (mid) { const m = medio(mid); u4 = m.u4; tit = m.tit; personal = m.titular === 'persona' } else if (r.id) { u4 = r.u4 || ''; tit = r.nombreTit || ''; personal = !!r.personal }
+    const iv = r2(parseFloat($('cIva').value) || 0);
+    const o = { ...(r.id ? r : {}), id: r.id || nid(), mov: r.mov, act: $('cAct').value, just: $('cJust').value, conc: $('cConc').value, tipo: $('cTipo').value.trim(), num: $('cNum').value.trim(), f: $('cF').value, fp: $('cFp').value || $('cF').value, prov: $('cProv').value.trim(), marca: $('cMarca').value.trim(), cif: $('cCif').value.trim().toUpperCase(), base: r2(b), ivaC: iv, moneda: $('cMon').value, total: r2(b + iv), medio: mid, u4, nombreTit: tit, personal, notas: $('cNotas').value.trim() };
+    if (o.conc === 'Adelanto jugadores') o.adelanto = { persona: $('cAdel').value, devuelto: r.adelanto?.devuelto || 0, fdev: r.adelanto?.fdev || '' }; else delete o.adelanto;
+    if (!r.id) { o.estado = 'pendiente'; o.por = { uid: usuario.uid, nombre: usuario.nombre }; o.en = new Date().toISOString() } else { o.mod = { nombre: usuario.nombre, en: new Date().toISOString() } }
+    $('bSave').disabled = true;
+    try {
+      if (fotoArchivo) {
+        try { const data = (await comprimir(fotoArchivo)).split(',')[1]; const f = await script({ accion: 'guardarFoto', carpeta: 'Recibos', imagen: data, mime: 'image/jpeg', nombre: `${o.f}_${(o.marca || o.prov).replace(/[^\w\- ]+/g, '').slice(0, 40)}_${o.total}${o.moneda}.jpg` }); o.fotoUrl = f.fotoUrl; o.fotoId = f.fotoId } catch (e) { toast('La foto no se subió a Drive: ' + e.message) }
+        o.fotoMini = await comprimir(fotoArchivo, 240, .6).catch(() => '');
+      }
+      await guardar('registros', o);
+      const k = REG.findIndex(x => x.id === o.id); if (k >= 0) REG[k] = o; else REG.push(o);
+      toast(r.id ? 'Registro actualizado' : 'Registro guardado'); editando = null; vista = 'registros'; pintar();
+    } catch (e) { fallo(e); $('bSave').disabled = false }
+  };
+};
+
+// ----- actividades (formulario compartido con el calendario) -----
+let actEd = null;
+const formActHTML = (a = {}) => `<label for="aN">Nombre</label><input id="aN" value="${esc(a.nombre)}" placeholder="Campeonato de España femenino">
+  <div class="g2"><div><label for="aT">Tipo</label><select id="aT">${opt('competicion', 'Competición (campeonato o torneo)', a.tipo !== 'otros')}${opt('otros', 'Otros (concentración o entrenamiento)', a.tipo === 'otros')}</select></div><div><label for="aC">Categoría</label><select id="aC">${CFG.categorias.map(c => opt(c, c, c === a.cat)).join('')}</select></div>
+  <div><label for="aM">Modalidad</label><select id="aM">${MODS.map(m => opt(m, m, m === a.mod)).join('')}</select></div><div><label for="aR">Representación</label><select id="aR">${['Club', 'Selección española'].map(x => opt(x, x, x === a.rep)).join('')}</select></div>
+  <div><label for="aL">Lugar</label><input id="aL" value="${esc(a.lugar === '—' ? '' : a.lugar)}" placeholder="Jaca"></div><div><label for="aP">País</label>${selPais('aP', a.pais)}</div>
+  <div><label for="aI">Fecha inicio</label><input id="aI" type="date" value="${a.ini || ''}"></div><div><label for="aF">Fecha fin</label><input id="aF" type="date" value="${a.fin || ''}"></div></div>`;
+async function guardarFormAct(a = {}) {
+  const n = $('aN').value.trim(); if (!n) { toast('Escribe el nombre'); return null } const ini = $('aI').value; if (!ini) { toast('Falta la fecha de inicio'); return null } if (!abierta(tempDe(ini))) { toast('Esa fecha es de una temporada cerrada'); return null }
+  const o = { ...(a.id ? a : { id: nid(), mem: { equipos: [], asis: [], staff: [], fotos: [] }, creado: new Date().toISOString(), por: usuario.nombre }), nombre: n, tipo: $('aT').value, cat: $('aC').value, mod: $('aM').value, rep: $('aR').value, lugar: $('aL').value.trim() || '—', pais: $('aP').value, ini, fin: $('aF').value && $('aF').value >= ini ? $('aF').value : ini };
+  try { await guardarAct(o); const k = ACT.findIndex(x => x.id === o.id); if (k >= 0) ACT[k] = o; else ACT.push(o); toast(a.id ? 'Actividad actualizada' : 'Actividad creada'); return o } catch (e) { fallo(e); return null }
+}
+async function borrarActividadFlujo(a) {
+  if (!abierta(tempDe(a.ini))) { toast('Temporada cerrada'); return false }
+  const regs = REG.filter(r => r.act === a.id);
+  if (regs.length) {
+    const ta = tempDe(a.ini); const otras = ACT.filter(x => x.id !== a.id && abierta(tempDe(x.ini))).sort((x, y) => (tempDe(y.ini) === ta) - (tempDe(x.ini) === ta) || (y.fija ? 1 : 0) - (x.fija ? 1 : 0) || x.ini.localeCompare(y.ini));
+    const dest = await dialogo(`<h2>Mover registros</h2><p>«${esc(a.nombre)}» tiene <b>${regs.length}</b> registro(s). Antes de borrarla, elige a qué actividad se mueven.</p><select id="dMov">${otras.map(x => opt(x.id, x.nombre + ' · ' + fF(x.ini))).join('')}</select>`, [{ t: 'Cancelar', c: 'sec', v: null }, { t: 'Mover', v: () => $('dMov').value }]);
+    if (!dest) return false;
+    if (!await confirmar(`Se moverán ${regs.length} registro(s) a «${esc(actN(dest))}» y se borrará «${esc(a.nombre)}». ¿Seguro?`, 'Sí, mover y borrar', 'Cancelar', 'rojo')) return false;
+    try { for (const r of regs) { r.act = dest; await guardar('registros', r) } } catch (e) { fallo(e); return false }
+  } else {
+    if (!await confirmar(`¿Borrar la actividad «${esc(a.nombre)}»?`, 'Borrar', 'Cancelar', 'rojo')) return false;
+    if (!await confirmar('Segunda confirmación: se borrarán también sus datos de memoria y fotos. No se puede deshacer.', 'Borrar definitivamente', 'Cancelar', 'rojo')) return false;
+  }
+  try { for (const id of a.mem?.fotos || []) borrar('fotos', id).catch(() => { }); await borrarAct(a); ACT.splice(ACT.indexOf(a), 1); toast('Actividad borrada'); return true } catch (e) { fallo(e); return false }
+}
+VISTAS.actividades = function () {
+  const ro = !editable(); const a = actEd || {};
+  V(`${ro ? '' : `<div class="card"><h2>${a.id ? 'Editar actividad' : 'Nueva actividad'}</h2>${formActHTML(a)}
+  <div class="botones">${a.id ? '<button class="btn rojo" id="bAB">Borrar</button><button class="btn sec" id="bAL">Cancelar</button>' : ''}<button class="btn" id="bAG">Guardar actividad</button></div></div>`}
+  <p class="aviso">Las actividades también se ven y se crean desde el Calendario.</p>
+  ${actsT().sort((x, y) => (x.fija ? -1 : 0) - (y.fija ? -1 : 0) || x.ini.localeCompare(y.ini)).map(a => {
+    const rs = REG.filter(r => r.act === a.id && r.mov === 'gasto'); const g = rs.reduce((s, r) => s + r.total, 0); const p = Object.values(PRES[a.id] || {}).reduce((s, v) => s + (+v || 0), 0);
+    return `<div class="item ${a.fija || ro ? '' : 'click'}" data-ae="${a.id}"><div class="l1"><span>${esc(a.nombre)} ${a.fija ? '<span class="chip inf">Fija</span>' : ''}</span><span class="imp">${eur(g)}</span></div>
+    <div class="l2">${esc(a.lugar)}${a.lugar !== '—' ? ' (' + esc(a.pais) + ')' : ''} · ${fF(a.ini)}${a.fin !== a.ini ? ' – ' + fF(a.fin) : ''} · ${rs.length} gasto(s)${p ? ` · presupuesto ${eur(p)}` : ''}</div>
+    ${a.fija ? '' : `<div class="l2"><span class="chip inf">${a.tipo === 'otros' ? 'Otros' : 'Competición'}</span> <span class="chip inf">${esc(a.mod)}</span> <span class="chip ${a.rep === 'Selección española' ? 'mal' : 'inf'}">${esc(a.rep)}</span> ${completa(a) ? '<span class="chip ok">✓ Memoria</span>' : '<span class="chip mal">✗ Memoria</span>'}</div>`}
+    ${p ? `<div class="stack" style="margin-top:6px"><span style="width:${Math.min(100, g / p * 100)}%;background:${g > p ? 'var(--rojo)' : g > p * .85 ? 'var(--ambar)' : 'var(--verde)'}"></span></div>` : ''}</div>`
+  }).join('')}`);
+  document.querySelectorAll('.item.click[data-ae]').forEach(x => x.onclick = () => { actEd = ACT.find(a => a.id === x.dataset.ae); VISTAS.actividades(); window.scrollTo(0, 0) });
+  if ($('bAL')) $('bAL').onclick = () => { actEd = null; VISTAS.actividades() };
+  if ($('bAB')) $('bAB').onclick = async () => { if (await borrarActividadFlujo(a)) { actEd = null; VISTAS.actividades() } };
+  if ($('bAG')) $('bAG').onclick = async () => { const o = await guardarFormAct(a); if (o) { actEd = null; if (tempDe(o.ini) !== temp) { temp = tempDe(o.ini); pintar() } else VISTAS.actividades() } };
+};
+
+// ----- presupuestos -----
+VISTAS.presupuestos = function () {
+  const as = actsT(); const ro = !editable();
+  V(`<div class="card"><h2>Presupuesto de la temporada ${temp}</h2><p class="aviso" style="margin-top:0">Importes por actividad y partida. Se usan en el resumen detallado, en el balance del Gobierno Vasco y en las memorias. Se guardan solos.</p>
+  ${zoomUI(`<table style="min-width:980px"><tr><th>Actividad</th>${RES_C.map(c => `<th class="n">${c}</th>`).join('')}<th class="n">Total</th></tr>
+  ${as.map(a => { const p = PRES[a.id] || {}; return `<tr><td>${ro ? '' : `<button class="btn sec peq" data-qpres="${a.id}" aria-label="Borrar presupuesto" title="Borrar el presupuesto de esta actividad">✕</button> `}${esc(a.nombre)}</td>${RES_C.map(c => `<td class="n"><input type="number" step="1" data-a="${a.id}" data-c="${c}" value="${p[c] ?? ''}" ${ro ? 'disabled' : ''} aria-label="${esc(a.nombre)} ${c}"></td>`).join('')}<td class="n" id="pt_${a.id}"></td></tr>` }).join('')}
+  <tr class="tot"><td>Total</td>${RES_C.map((c, i) => `<td class="n" id="pc_${i}"></td>`).join('')}<td class="n" id="ptt"></td></tr></table>`)}</div>`);
+  initZoom('pres');
+  const sum = () => { let T = 0; as.forEach(a => { const t = Object.values(PRES[a.id] || {}).reduce((s, v) => s + (+v || 0), 0); $('pt_' + a.id).textContent = eur(t); T += t }); RES_C.forEach((c, i) => { $('pc_' + i).textContent = eur(as.reduce((s, a) => s + (+(PRES[a.id] || {})[c] || 0), 0)) }); $('ptt').textContent = eur(T) };
+  let tGuardar;
+  document.querySelectorAll('[data-qpres]').forEach(b => b.onclick = async () => { if (!await confirmar(`¿Borrar el presupuesto de «${esc(actN(b.dataset.qpres))}»?`, 'Borrar', 'Cancelar', 'rojo')) return; delete PRES[b.dataset.qpres]; const acts = {}; as.forEach(a => { if (PRES[a.id]) acts[a.id] = PRES[a.id] }); await G('presupuestos', { id: temp, acts }); VISTAS.presupuestos() });
+  document.querySelectorAll('input[data-a]').forEach(i => i.oninput = () => { (PRES[i.dataset.a] ??= {})[i.dataset.c] = parseFloat(i.value) || 0; sum(); clearTimeout(tGuardar); tGuardar = setTimeout(() => { const acts = {}; as.forEach(a => { if (PRES[a.id]) acts[a.id] = PRES[a.id] }); G('presupuestos', { id: temp, acts }) }, 800) }); sum();
+};
+
+// ----- adelantos -----
+VISTAS.adelantos = function () {
+  const ad = REG.filter(r => r.adelanto).sort((a, b) => b.f.localeCompare(a.f)); const pend = ad.filter(r => r.adelanto.devuelto < r.total);
+  V(`<div class="kpis"><div><b>${eur(pend.reduce((s, r) => s + r.total - r.adelanto.devuelto, 0))}</b><small>Pendiente de devolver</small></div><div><b>${pend.length}</b><small>Adelantos abiertos</small></div><div><b>${eur(ad.reduce((s, r) => s + r.adelanto.devuelto, 0))}</b><small>Ya devuelto</small></div></div>
+  <div class="card"><h2>Adelantos a jugadores</h2><p class="aviso" style="margin-top:0">Se crean al registrar un gasto con el concepto «Adelanto jugadores». La devolución se anota contra su adelanto y no cuenta como ingreso en los balances.</p>
+  ${ad.map(r => { const p = r2(r.total - r.adelanto.devuelto); const ok = abierta(tempDe(r.f)); return `<div class="item"><div class="l1"><span>${esc(r.adelanto.persona)}</span><span class="imp">${eur(r.total)}</span></div><div class="l2">${fF(r.f)} · ${esc(r.tipo || actN(r.act))}</div>
+  <div class="l2">${p > 0 ? `<span class="chip mal">Pendiente ${eur(p)}</span>${r.adelanto.devuelto ? ` · devuelto ${eur(r.adelanto.devuelto)}` : ''}` : `<span class="chip ok">Devuelto el ${fF(r.adelanto.fdev)}</span>`} ${r.adelanto.devuelto && ok ? `<button class="btn sec peq" data-undev="${r.id}">Borrar devolución</button>` : ''}</div>
+  ${p > 0 && ok ? `<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><input type="number" step="0.01" value="${p}" id="dv_${r.id}" aria-label="Importe devuelto" style="max-width:130px"><input type="date" value="${HOY}" id="df_${r.id}" aria-label="Fecha" style="max-width:170px"><button class="btn verde peq" data-dev="${r.id}">Registrar devolución</button></div>` : ''}</div>` }).join('') || '<p class="aviso">No hay adelantos.</p>'}</div>`);
+  document.querySelectorAll('[data-undev]').forEach(b => b.onclick = async () => { const r = REG.find(x => x.id === b.dataset.undev); if (!await confirmar('¿Borrar las devoluciones anotadas de este adelanto? Volverá a quedar pendiente.', 'Borrar', 'Cancelar', 'rojo')) return; r.adelanto.devuelto = 0; r.adelanto.fdev = ''; await G('registros', r); VISTAS.adelantos() });
+  document.querySelectorAll('[data-dev]').forEach(b => b.onclick = async () => { const r = REG.find(x => x.id === b.dataset.dev); r.adelanto.devuelto = r2(r.adelanto.devuelto + (parseFloat($('dv_' + r.id).value) || 0)); r.adelanto.fdev = $('df_' + r.id).value || HOY; await G('registros', r); toast('Devolución registrada'); VISTAS.adelantos() });
+};
+
+// ============================================================
+//  CONCILIACIÓN · extracto de cuenta y de tarjeta (Banco Sabadell)
+// ============================================================
+const nT = s => (s ?? '').toString().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+const STOP = new Set(['restaurante', 'hotel', 'sociedad', 'limitada', 'anonima', 'gasolinera', 'estacion', 'servicio', 'servicios', 'compra', 'tarjeta', 'pago', 'cafeteria', 'grupo', 'espana', 'tienda', 'transferencia', 'club', 'operations']);
+const toks = s => nT(s).split(' ').filter(t => t.length >= 4 && !STOP.has(t));
+function aFecha(v, anioRef) {
+  if (v instanceof Date && !isNaN(v)) return new Date(v.getTime() - v.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  if (typeof v === 'number' && v > 20000 && v < 80000) return new Date(Math.round((v - 25569) * 864e5)).toISOString().slice(0, 10);
+  const s = (v ?? '').toString().trim();
+  let m = s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})/); if (m) { let y = +m[3]; if (y < 100) y += 2000; return `${y}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` }
+  m = s.match(/^(\d{1,2})\/(\d{1,2})$/); if (m && anioRef) { let y = anioRef; const f = `${y}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`; return f > HOY ? `${y - 1}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : f }
+  m = s.match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[0] : null;
+}
+function aNum(v) { if (typeof v === 'number') return v; let s = (v ?? '').toString().replace(/[€\s]/g, '').replace(/EUR.*/i, ''); if (!s || !/\d/.test(s)) return NaN; if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.'); return parseFloat(s) }
+const mesAnt = ym => { let [y, m] = ym.split('-').map(Number); m--; if (!m) { m = 12; y-- } return `${y}-${String(m).padStart(2, '0')}` };
+const mesSig = ym => { let [y, m] = ym.split('-').map(Number); m++; if (m > 12) { m = 1; y++ } return `${y}-${String(m).padStart(2, '0')}` };
+const tapar = t => (t ?? '').toString().replace(/\d{12,19}/g, n => '···' + n.slice(-4));
+let EXT = null; // extracto cargado: {tipo:'cuenta'|'tarjeta', movs, u4, titular, cab, filas}
+
+function leerExtracto(filas, nombre) {
+  const plano = filas.slice(0, 15).map(r => r.map(c => (c ?? '').toString()));
+  const iT = plano.findIndex(r => /^tarjeta:?$/i.test(r[0]?.trim()));
+  if (iT >= 0) { // extracto de tarjeta
+    const num = (plano[iT][1] || '').replace(/\D/g, ''); const u4 = num.slice(-4);
+    const titular = (plano.find(r => /titular tarjeta/i.test(r[0])) || [])[1] || '';
+    const anio = +HOY.slice(0, 4); const movs = [];
+    filas.forEach((r, k) => { const f = aFecha(r[0], anio); if (!f || !/^\d{1,2}\/\d{1,2}$/.test((r[0] ?? '').toString().trim())) return; let imp = NaN; for (let j = 3; j < r.length; j++) { const n = aNum(r[j]); if (!isNaN(n)) { imp = n; break } } if (isNaN(imp)) return; movs.push({ k, f, c: (r[1] ?? '').toString().trim(), l: (r[2] ?? '').toString().trim(), i: imp, aut: r.some(c => (c ?? '').toString().trim() === 'AUT') }) });
+    return { tipo: 'tarjeta', u4, titular, movs, nombre };
+  }
+  let h = filas.findIndex(r => { const t = r.map(nT); return t.some(x => /fecha|f operativa/.test(x)) && t.some(x => /importe/.test(x)) }); if (h < 0) h = 0;
+  const cab = filas[h].map((c, i) => (c ?? '').toString().trim() || `Columna ${i + 1}`);
+  return { tipo: 'cuenta', cab, filas: filas.slice(h + 1).filter(r => r.some(c => c !== '' && c != null)), nombre };
+}
+function movsCuenta() {
+  const iF = +$('mapF').value, iI = +$('mapI').value, iC = +$('mapC').value;
+  const refs = EXT.cab.map((c, i) => i).filter(i => /referencia|mas datos|observ|detalle/.test(nT(EXT.cab[i])));
+  return EXT.filas.map((r, k) => { const raw = refs.map(i => (r[i] ?? '').toString().trim()).filter(Boolean).join(' · '); return { k, f: aFecha(r[iF]), i: aNum(r[iI]), c: (r[iC] ?? '').toString().trim(), raw, m: tapar(raw), txt: (r[iC] ?? '') + ' ' + raw } }).filter(m => m.f && !isNaN(m.i) && m.i !== 0);
+}
+VISTAS.conciliar = function () {
+  V(`<div class="card"><h2>Conciliación</h2><p class="aviso" style="margin-top:0">Importa el extracto del Banco Sabadell (Excel o CSV) de la <b>cuenta</b> o de una <b>tarjeta</b>: la app reconoce cuál es. Se comparan los registros sin conciliar por importe (±${CFG.conc.tol} €), fecha de pago (±${CFG.conc.dias} días), proveedor y tarjeta. Las tarjetas de crédito se cuadran con su cargo mensual del día 5.</p>
+  <label class="btn" style="margin-top:6px;color:#fff">Elegir extracto<input type="file" id="iExt" accept=".xls,.xlsx,.csv" class="oculto"></label>
+  <div id="cajaMapa"></div></div><div id="resC"></div>`);
+  $('iExt').onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    try { const wb = XLSX.read(await f.arrayBuffer(), { type: 'array', cellDates: true }); const filas = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' }); EXT = leerExtracto(filas, f.name); mostrarMapa() } catch (er) { toast('No se pudo leer: ' + er.message) }
+  };
+  if (EXT) mostrarMapa();
+};
+function mostrarMapa() {
+  if (EXT.tipo === 'tarjeta') { $('cajaMapa').innerHTML = `<p class="aviso">${esc(EXT.nombre)}: extracto de <b>tarjeta ···${esc(EXT.u4)}</b> (${esc(EXT.titular)}), ${EXT.movs.length} compras.</p><button class="btn ancho" id="bCon" style="width:100%">Conciliar</button>`; $('bCon').onclick = concTarjeta; return }
+  const busca = re => EXT.cab.findIndex(c => re.test(nT(c))); const sel = (id, idx) => `<select id="${id}">${EXT.cab.map((c, i) => opt(String(i), c, i === idx)).join('')}</select>`;
+  let iF = busca(/^f operativa|^fecha operacion|^fecha$/); if (iF < 0) iF = busca(/fecha/);
+  $('cajaMapa').innerHTML = `<p class="aviso">${esc(EXT.nombre)}: extracto de <b>cuenta</b>, ${EXT.filas.length} filas. Revisa las columnas.</p><div class="g3"><div><label>Fecha</label>${sel('mapF', iF)}</div><div><label>Importe</label>${sel('mapI', busca(/importe/))}</div><div><label>Concepto</label>${sel('mapC', busca(/concepto|descripcion/))}</div></div><button class="btn" id="bCon" style="width:100%;margin-top:10px">Conciliar</button>`;
+  $('bCon').onclick = concCuenta;
+}
+const datosConc = (m, imp, extra = {}) => ({ fecha: m.f, concepto: m.c, ref: m.m || m.l || '', importe: imp, por: usuario.nombre, en: new Date().toISOString(), ...extra });
+const personaEnTexto = (r, txt) => { const p = (r.nombreTit || '').replace(/^club\s*-\s*/i, '').trim(); if (!p || /^club$/i.test(r.nombreTit || '')) return false; const c = nT(txt); return nT(p).split(' ').filter(t => t.length >= 3).some(t => c.includes(t)) };
+function concCuenta() {
+  const movs = movsCuenta(); if (!movs.length) return toast('No hay movimientos con fecha e importe: revisa las columnas');
+  const fs = movs.map(m => m.f).sort(), desde = fs[0], hasta = fs.at(-1);
+  const enR = r => { const f = r.fp || r.f; return (f >= desde || dd(f, desde) <= 45) && (f <= hasta || dd(f, hasta) <= CFG.conc.dias) };
+  const cand = REG.filter(r => enR(r) && abierta(tempDe(r.f)));
+  const pend = cand.filter(r => r.estado !== 'conciliado' && !r.personal), pers = cand.filter(r => r.estado !== 'conciliado' && r.personal);
+  const usR = new Set(), usM = new Set(), grupos = [];
+  for (const m of movs.filter(m => m.i < 0 && /^tarjeta credito/.test(nT(m.c)))) {
+    const n = (m.raw.match(/\d{12,19}/g) || []).at(-1) || ''; const u4 = n.slice(-4);
+    const ym = mesAnt(m.f.slice(0, 7));
+    const cs = cand.filter(r => r.mov === 'gasto' && r.u4 === u4 && personaEnTexto(r, m.c) && (r.fp || r.f).slice(0, 7) === ym && !r.cbanco?.liquidacion);
+    if (!cs.length) continue; const suma = r2(cs.reduce((s, r) => s + r.total, 0)); cs.forEach(r => usR.add(r.id)); usM.add(m.k);
+    grupos.push({ m, u4, cs, suma, ok: Math.abs(suma - Math.abs(m.i)) <= Math.max(CFG.conc.tol, .05) });
+  }
+  const pares = [], cands = [];
+  for (const r of pend.filter(r => !usR.has(r.id))) {
+    const tk = toks(`${r.prov} ${r.marca}`);
+    for (const m of movs) {
+      if (usM.has(m.k)) continue; if (r.mov === 'ingreso' ? m.i <= 0 : m.i >= 0) continue; const d = dd(r.fp || r.f, m.f); if (d > CFG.conc.dias) continue;
+      const tx = nT(m.txt), pv = tk.some(t => tx.includes(t)), tj = !!r.u4 && m.raw.includes(r.u4); let ok = false, s = 0, mot = [];
+      if (r.moneda === 'EUR') { if (Math.abs(Math.abs(m.i) - r.total) <= CFG.conc.tol) { ok = true; s = 100; mot.push(Math.abs(Math.abs(m.i) - r.total) < .005 ? 'importe exacto' : 'importe (±céntimos)') } }
+      else { const T = m.txt.toUpperCase(), a = r.total.toFixed(2); if (T.includes(r.moneda) && [a, a.replace('.', ',')].some(x => T.includes(x))) { ok = true; s = 100; mot.push('importe en ' + r.moneda) } else if (pv) { ok = true; s = 40; mot.push('moneda extranjera: fecha y proveedor') } }
+      if (!ok) continue; if (pv) { s += 30; mot.push('proveedor') } if (tj) { s += 20; mot.push('tarjeta ···' + r.u4) } s -= d * 2; mot.push(d ? d + ' día(s)' : 'misma fecha');
+      cands.push({ r, m, s, mot: mot.join(' · ') });
+    }
+  }
+  cands.sort((a, b) => b.s - a.s); for (const p of cands) { if (usR.has(p.r.id) || usM.has(p.m.k)) continue; usR.add(p.r.id); usM.add(p.m.k); pares.push(p) }
+  const sinR = pend.filter(r => !usR.has(r.id) && (r.fp || r.f) <= hasta), sinM = movs.filter(m => !usM.has(m.k));
+  const lr = r => `<b>${esc(r.marca || r.prov)}</b> · ${r.mov === 'ingreso' ? '+' : '−'}${eur(r.total, r.moneda)}<div class="l2">${fF(r.fp || r.f)} · ${esc(r.conc)} · ${esc(actN(r.act))}${r.u4 ? ' · ···' + esc(r.u4) : ''}</div>`;
+  const lm = m => `${fF(m.f)} · ${esc(m.c)}${m.m ? ' <span class="aviso">· ' + esc(m.m) + '</span>' : ''} · <b>${eur(m.i)}</b>`;
+  const ok = grupos.filter(g => g.ok), mal = grupos.filter(g => !g.ok);
+  $('resC').innerHTML = `<div class="kpis"><div><b>${pares.length + ok.reduce((s, g) => s + g.cs.length, 0)}</b><small>Encontrados</small></div><div><b>${sinR.length}</b><small>Pendientes / no encontrados</small></div><div><b>${mal.length}</b><small>Liquidaciones que no cuadran</small></div><div><b>${sinM.length}</b><small>Movimientos sin justificante</small></div></div>
+  <div class="card"><h3>Encontrados en el extracto</h3>${pares.map((p, i) => `<label class="par"><input type="checkbox" checked data-p="${i}"><div>${lr(p.r)}<div class="banco">Banco: ${lm(p.m)}</div><div class="motivo">${esc(p.mot)}</div></div></label>`).join('')}
+  ${ok.map(g => `<label class="par"><input type="checkbox" checked data-g="${grupos.indexOf(g)}"><div><b>Liquidación tarjeta ···${esc(g.u4)}</b> · ${g.cs.length} justificantes · ${eur(g.suma)}<div class="banco">Banco: ${lm(g.m)}</div><div class="motivo">La suma de los justificantes del mes anterior cuadra con el cargo</div></div></label>`).join('')}
+  ${pares.length + ok.length ? '<button class="btn verde" style="width:100%" id="bGC">Guardar conciliación de los marcados</button>' : '<p class="aviso">Ninguno.</p>'}</div>
+  ${mal.map(g => `<div class="card"><h3>Liquidación que no cuadra · ···${esc(g.u4)}</h3><div class="aviso">Banco: ${lm(g.m)}</div><p>Justificantes de esa tarjeta del mes anterior: <b>${g.cs.length}</b> por <b>${eur(g.suma)}</b> · <span class="chip mal">${Math.abs(g.m.i) > g.suma ? 'faltan' : 'sobran'} ${eur(Math.abs(r2(Math.abs(g.m.i) - g.suma)))}</span></p><p class="aviso">Importa el extracto de esa tarjeta para ver qué compras no tienen ticket.</p></div>`).join('')}
+  <div class="card"><h3>Pendientes / no encontrados</h3>${sinR.map(r => `<div class="item">${lr(r)}</div>`).join('') || '<p class="aviso">Ninguno.</p>'}</div>
+  ${pers.length ? `<div class="card"><h3>Tarjeta personal · pendiente de reintegro</h3>${pers.map(r => `<div class="item">${lr(r)}<div class="l2">${esc(r.nombreTit)}</div></div>`).join('')}</div>` : ''}
+  <div class="card"><h3>Movimientos del banco sin justificante</h3>${sinM.map(m => `<div class="item">${lm(m)}</div>`).join('') || '<p class="aviso">Ninguno.</p>'}</div>`;
+  if ($('bGC')) $('bGC').onclick = async () => {
+    $('bGC').disabled = true; let n = 0;
+    for (const x of document.querySelectorAll('#resC input[data-p]:checked')) { const p = pares[+x.dataset.p]; p.r.estado = 'conciliado'; p.r.cbanco = datosConc(p.m, Math.abs(p.m.i)); await G('registros', p.r); n++ }
+    for (const x of document.querySelectorAll('#resC input[data-g]:checked')) { const g = grupos[+x.dataset.g]; for (const r of g.cs) { r.estado = 'conciliado'; r.cbanco = datosConc(g.m, r.total, { liquidacion: Math.abs(g.m.i) }); await G('registros', r); n++ } }
+    toast(`${n} registro(s) conciliados`); $('bGC').textContent = 'Guardado ✓';
+  };
+}
+function concTarjeta() {
+  const regs = REG.filter(r => r.mov === 'gasto' && r.u4 === EXT.u4 && abierta(tempDe(r.f)));
+  const desde = EXT.movs.map(m => m.f).sort()[0] || HOY;
+  const usR = new Set(), pares = [];
+  for (const t of [...EXT.movs].sort((a, b) => a.f.localeCompare(b.f))) { const c = regs.filter(r => !usR.has(r.id) && r.moneda === 'EUR' && Math.abs(r.total - t.i) <= CFG.conc.tol && dd(r.fp || r.f, t.f) <= 3).sort((a, b) => dd(a.fp || a.f, t.f) - dd(b.fp || b.f, t.f))[0]; if (c) { usR.add(c.id); pares.push({ t, r: c }) } }
+  const sinT = EXT.movs.filter(t => !pares.some(p => p.t === t)), sinR = regs.filter(r => !usR.has(r.id) && (r.fp || r.f) >= desde);
+  const meses = {}; EXT.movs.filter(t => !t.aut).forEach(t => { const k = t.f.slice(0, 7); meses[k] = r2((meses[k] || 0) + t.i) });
+  const nm = k => `${['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'][+k.slice(5, 7) - 1]} de ${k.slice(0, 4)}`;
+  $('resC').innerHTML = `<div class="card"><h3>Tarjeta ···${esc(EXT.u4)} · ${esc(EXT.titular)}</h3><table><tr><th>Compras de</th><th class="n">Total</th><th>Se carga en cuenta</th></tr>${Object.entries(meses).sort().map(([k, v]) => `<tr><td>${nm(k)}</td>${tdn(v)}<td>día 5 de ${nm(mesSig(k))}</td></tr>`).join('')}</table>${EXT.movs.some(t => t.aut) ? '<p class="aviso">Las compras «AUT» están pendientes de confirmar y aún no se han liquidado.</p>' : ''}</div>
+  <div class="kpis"><div><b>${pares.length}</b><small>Compras con ticket</small></div><div><b style="color:var(--rojo)">${sinT.length}</b><small>Compras sin ticket</small></div><div><b>${eur(sinT.reduce((s, t) => s + t.i, 0))}</b><small>Importe sin justificar</small></div><div><b>${sinR.length}</b><small>Tickets sin compra</small></div></div>
+  <div class="card"><h3>Compras de la tarjeta sin ticket registrado</h3>${sinT.map(t => `<div class="item"><div class="l1"><span>${esc(t.c)}</span><span class="imp">${eur(t.i)}</span></div><div class="l2">${fF(t.f)} · ${esc(t.l)}${t.aut ? ' · pendiente (AUT)' : ''}</div></div>`).join('') || '<p class="aviso">Ninguna.</p>'}</div>
+  <div class="card"><h3>Emparejadas compra ↔ ticket</h3>${pares.map((p, i) => `<label class="par"><input type="checkbox" checked data-t="${i}"><div><b>${esc(p.r.marca || p.r.prov)}</b> · ${eur(p.r.total)}<div class="banco">Tarjeta: ${fF(p.t.f)} · ${esc(p.t.c)} · ${esc(p.t.l)}</div></div></label>`).join('') || '<p class="aviso">Ninguna.</p>'}
+  ${pares.length ? '<button class="btn verde" style="width:100%" id="bGT">Guardar conciliación de los marcados</button>' : ''}</div>
+  ${sinR.length ? `<div class="card"><h3>Tickets con esta tarjeta que no aparecen en el extracto</h3>${sinR.map(r => `<div class="item">${esc(r.marca || r.prov)} · ${eur(r.total, r.moneda)} · ${fF(r.f)}</div>`).join('')}</div>` : ''}`;
+  if ($('bGT')) $('bGT').onclick = async () => { $('bGT').disabled = true; let n = 0; for (const x of document.querySelectorAll('#resC input[data-t]:checked')) { const p = pares[+x.dataset.t]; p.r.estado = 'conciliado'; p.r.cbanco = datosConc({ f: p.t.f, c: p.t.c, l: p.t.l }, p.t.i, { via: 'tarjeta ···' + EXT.u4 }); await G('registros', p.r); n++ } toast(`${n} registro(s) conciliados`); $('bGT').textContent = 'Guardado ✓' };
+}
+
+// ============================================================
+//  INFORMES
+// ============================================================
+const INF = [['conc', 'Comparativa Sabadell vs. relación de gastos', 'Encontrados y no encontrados'], ['rpmd', 'Relación de gastos · PMD', 'Temporada PMD (septiembre–agosto)'], ['rgv', 'Relación de gastos · Gobierno Vasco', 'Anexo II · año natural'], ['bpmd', 'Balance ingresos y gastos · PMD', 'Base, IVA y total por partida'], ['bgv', 'Balance · Gobierno Vasco', 'Anexo I · presupuestado, realizado y justificado'], ['bkir', 'Balance · Kirolgi', 'Bilingüe euskera / castellano'], ['res', 'Resumen detallado de gastos', 'Realizado, presupuesto y seguimiento'], ['vis', 'Informe económico de temporada', 'Gráficas para junta y asamblea']];
+let resModo = 'seguimiento', GVS = null;
+const gastos = f => REG.filter(r => r.mov === 'gasto' && f(r)), ingresos = f => REG.filter(r => r.mov === 'ingreso' && f(r));
+const deTemp = r => tempDe(r.f) === temp;
+VISTAS.informes = function () {
+  if (!infSel) {
+    V(`<div class="card"><h2>Extracciones</h2><p class="aviso" style="margin-top:0">Todas se descargan en PDF y en Excel. Temporada seleccionada: <b>${temp}</b>.</p><div class="exp">${INF.map(([k, t, s]) => `<div class="item click" data-inf="${k}"><b>${t}</b><div class="l2">${s}</div></div>`).join('')}</div></div>`);
+    document.querySelectorAll('[data-inf]').forEach(x => x.onclick = async () => { infSel = x.dataset.inf; if (infSel === 'rgv' || infSel === 'bgv') { if (!await prepararGV(infSel === 'bgv')) { infSel = null; return } } VISTAS.informes() }); return
+  }
+  const F = { conc: iConc, rpmd: iRPMD, rgv: iRGV, bpmd: iBPMD, bgv: iBGV, bkir: iBKIR, res: iRES, vis: iVIS }[infSel]; const html = F();
+  const nombre = INF.find(x => x[0] === infSel)[1] + ' ' + (infSel === 'rgv' || infSel === 'bgv' ? GVS.anio : temp);
+  V(`<button class="btn sec peq" id="bVol" style="margin-bottom:10px">‹ Extracciones</button>${zoomUI(html, botonesExp())}`);
+  initZoom('inf_' + infSel); enlazarExp(nombre, !['vis'].includes(infSel));
+  $('bVol').onclick = () => { infSel = null; VISTAS.informes() };
+  document.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { resModo = b.dataset.rm; VISTAS.informes() });
+  if ($('bGVd')) $('bGVd').onclick = async () => { if (await prepararGV(true, true)) VISTAS.informes() };
+};
+async function prepararGV(balance, mantener) {
+  const anios = [...new Set(ACT.map(a => a.ini.slice(0, 4)))].sort().reverse(); const anio0 = mantener && GVS ? GVS.anio : (anios.includes(HOY.slice(0, 4)) ? HOY.slice(0, 4) : anios[0] || HOY.slice(0, 4));
+  const pinta = an => ACT.filter(a => !a.fija && a.ini.startsWith(an)).map(a => `<label class="par" style="margin:0 0 6px;font-weight:400;color:var(--ink)"><input type="checkbox" data-gva="${a.id}" ${(GVS?.ids || []).includes(a.id) || (!GVS && a.pais !== 'España') ? 'checked' : ''}><div><b>${esc(a.nombre)}</b><div class="l2">${fF(a.ini)} · ${esc(a.lugar)} (${esc(a.pais)})</div></div></label>`).join('') || '<p class="aviso">No hay actividades ese año.</p>';
+  const pr = dialogo(`<h2>Gobierno Vasco</h2><label for="gvA">Año natural</label><select id="gvA">${anios.map(a => opt(a, a, a === anio0)).join('')}</select><h3>Actividades que entran</h3><div id="gvL">${pinta(anio0)}</div>`, [{ t: 'Cancelar', c: 'sec', v: false }, { t: 'Siguiente', v: () => { const ids = [...document.querySelectorAll('[data-gva]:checked')].map(x => x.dataset.gva); GVS = { ...(GVS || {}), anio: $('gvA').value, ids, datos: GVS?.datos || {} }; return ids.length > 0 } }]);
+  $('gvA').onchange = () => { $('gvL').innerHTML = pinta($('gvA').value) };
+  const ok = await pr;
+  if (!ok) { if (GVS && GVS.ids && !GVS.ids.length) toast('Elige al menos una actividad'); return false }
+  if (!balance) return true;
+  const as = GVS.ids.map(id => ACT.find(a => a.id === id));
+  const ok2 = await dialogo(`<h2>Datos para el Anexo I</h2><p class="aviso">Nº de personas, días y presupuesto de cada actividad (se proponen los guardados).</p>${as.map(a => { const d = GVS.datos[a.id] || {}; const p = PRES[a.id] || {}; const pers = new Set([...(a.mem?.equipos || []).flatMap(e => e.jug), ...(a.mem?.asis || []), ...(a.mem?.staff || [])]).size; return `<div class="card"><b>${esc(a.nombre)}</b><div class="g3"><div><label>Personas</label><input type="number" id="gp_${a.id}" value="${d.personas ?? a.gv?.personas ?? (pers || '')}"></div><div><label>Días</label><input type="number" id="gd_${a.id}" value="${d.dias ?? a.gv?.dias ?? (dd(a.ini, a.fin) + 1)}"></div><div></div>
+  <div><label>Presup. desplazamiento</label><input type="number" id="g1_${a.id}" value="${d.p?.[0] ?? a.gv?.p?.[0] ?? (p.Desplazamiento || 0)}"></div><div><label>Presup. alojamiento</label><input type="number" id="g2_${a.id}" value="${d.p?.[1] ?? a.gv?.p?.[1] ?? (p.Alojamiento || 0)}"></div><div><label>Presup. otros</label><input type="number" id="g3_${a.id}" value="${d.p?.[2] ?? a.gv?.p?.[2] ?? RES_C.filter(c => !['Desplazamiento', 'Alojamiento'].includes(c)).reduce((s, c) => s + (+p[c] || 0), 0)}"></div></div></div>` }).join('')}`,
+    [{ t: 'Cancelar', c: 'sec', v: false }, { t: 'Generar', v: () => { as.forEach(a => { GVS.datos[a.id] = { personas: +$('gp_' + a.id).value || 0, dias: +$('gd_' + a.id).value || 0, p: [1, 2, 3].map(k => +$(`g${k}_${a.id}`).value || 0) }; a.gv = GVS.datos[a.id]; if (abierta(tempDe(a.ini))) G('actividades', a) }); return true } }]);
+  return ok2;
+}
+function iConc() { const enc = REG.filter(r => deTemp(r) && r.estado === 'conciliado'), no = REG.filter(r => deTemp(r) && r.estado !== 'conciliado');
+  const t = (l, h) => `<table data-hoja="${h}"><tr><th>Fecha</th><th>Proveedor</th><th>Concepto</th><th>Actividad</th><th>Tarjeta/cuenta</th>${h === 'Encontrados' ? '<th>Movimiento del banco</th>' : ''}<th class="n">Importe</th></tr>${l.map(r => `<tr><td>${fF(r.f)}</td><td>${esc(r.marca || r.prov)}</td><td>${esc(r.conc)}</td><td>${esc(actN(r.act))}</td><td>${r.u4 ? '···' + esc(r.u4) : ''}</td>${h === 'Encontrados' ? `<td>${fF(r.cbanco?.fecha)} ${esc(r.cbanco?.concepto)}</td>` : ''}${tdn(r.total)}</tr>`).join('')}</table>`;
+  return `<div class="rep">${cab('Comparativa extracto Banco Sabadell vs. relación de gastos', 'Temporada ' + temp)}<h3>Encontrados en el extracto (${enc.length})</h3>${t(enc, 'Encontrados')}<h3>No encontrados / pendientes (${no.length})</h3>${t(no, 'No encontrados')}</div>` }
+function iRPMD() { const y = +temp.slice(0, 4), ini = y + '-09-01', fin = (y + 1) + '-08-31';
+  const l = gastos(r => r.f >= ini && r.f <= fin).sort((a, b) => cg(a.conc).pmd.localeCompare(cg(b.conc).pmd) || actN(a.act).localeCompare(actN(b.act)) || a.f.localeCompare(b.f));
+  let B = 0, I = 0, T = 0; const rows = l.map(r => { B += r.base; I += r.ivaC || 0; T += r.total; const a = ACT.find(x => x.id === r.act); return `<tr><td>${esc(r.cif)}</td><td>${esc(r.prov || r.marca)}</td><td>${esc(a?.fija ? 'Gastos sin evento' : actN(r.act))}-${esc(cg(r.conc).pmd === 'Otros gastos' && r.tipo ? r.tipo : cg(r.conc).pmd)}</td>${tdn(r.base)}${r.ivaC ? tdn(r.ivaC) : '<td></td>'}${tdn(r.total)}</tr>` }).join('');
+  return `<div class="rep">${cab('Relación de gastos · Patronato Municipal de Deportes', 'Temporada PMD ' + tempPMD(ini) + ' (1/9 – 31/8)')}<table data-hoja="Relación PMD"><tr><th>CIF</th><th>Proveedor</th><th>Concepto</th><th class="n">Base imponible</th><th class="n">IVA</th><th class="n">Total</th></tr>${rows}<tr class="tot"><td></td><td></td><td>TOTAL</td>${tdn(B)}${tdn(I)}${tdn(T)}</tr></table></div>` }
+function iRGV() { const as = GVS.ids.map(id => ACT.find(a => a.id === id)).filter(Boolean); let rows = '';
+  as.forEach((a, ai) => { const l = gastos(r => r.act === a.id && r.f.startsWith(GVS.anio)).sort((x, y) => GV_G.indexOf(cg(x.conc).gv) - GV_G.indexOf(cg(y.conc).gv) || x.f.localeCompare(y.f)); rows += l.map((r, i) => `<tr><td>${ai + 1}_${i + 1}</td><td>${cg(r.conc).gv}</td><td>${esc(r.num)}</td><td>${fF(r.f)}</td><td>${esc(r.marca || r.prov)}</td><td>${esc(r.tipo || r.conc)}</td>${tdn(r.total)}</tr>`).join('') });
+  return `<div class="rep">${cab('ANEXO II · Relación de gastos realizados (total de la actividad)', 'Gobierno Vasco · año ' + GVS.anio)}<p class="aviso">${as.map((a, i) => `${i + 1}. ${esc(a.nombre)}`).join(' · ')}</p><table data-hoja="Anexo II"><tr><th>A) Orden</th><th>B) Tipo</th><th>C) Nº</th><th>D) Fecha</th><th>E) Emisor</th><th>F) Concepto</th><th class="n">G) Importe</th></tr>${rows}</table><p class="aviso">No se podrá incluir como gasto subvencionable el importe de IVA deducible.</p></div>` }
+function iBPMD() { const y = +temp.slice(0, 4), ini = y + '-09-01', fin = (y + 1) + '-08-31'; const g = gastos(r => r.f >= ini && r.f <= fin), i = ingresos(r => r.f >= ini && r.f <= fin);
+  const Gs = PMD_G.map(p => { const l = g.filter(r => cg(r.conc).pmd === p); return [p, l.reduce((s, r) => s + r.base, 0), l.reduce((s, r) => s + (r.ivaC || 0), 0), l.reduce((s, r) => s + r.total, 0)] });
+  const Is = PMD_I.map(p => [p, i.filter(r => ci(r.conc).pmd === p).reduce((s, r) => s + r.total, 0)]); const tg = Gs.reduce((s, x) => s + x[3], 0), ti = Is.reduce((s, x) => s + x[1], 0);
+  return `<div class="rep">${cab('BALANCE · Patronato Municipal de Deportes', 'Temporada PMD ' + tempPMD(ini))}<div class="g2" style="align-items:start"><table data-hoja="Gastos"><tr><th>GASTOS</th><th class="n">Base imponible</th><th class="n">IVA</th><th class="n">Total</th></tr>${Gs.map(([p, b, iv, t]) => `<tr><td>${p}</td>${tdn(b)}${tdn(iv)}${tdn(t)}</tr>`).join('')}<tr class="tot"><td>TOTAL Gastos</td>${tdn(Gs.reduce((s, x) => s + x[1], 0))}${tdn(Gs.reduce((s, x) => s + x[2], 0))}${tdn(tg)}</tr></table>
+  <table data-hoja="Ingresos"><tr><th>INGRESOS</th><th class="n">Importe</th></tr>${Is.map(([p, v]) => `<tr><td>${p}</td>${tdn(v)}</tr>`).join('')}<tr class="tot"><td>TOTAL Ingresos</td>${tdn(ti)}</tr><tr class="tot"><td>DIFERENCIA</td>${tdn(ti - tg, `style="color:${ti - tg >= 0 ? 'var(--verde)' : 'var(--rojo)'}"`)}</tr></table></div></div>` }
+function iBGV() { const as = GVS.ids.map(id => ACT.find(a => a.id === id)).filter(Boolean); const tit = ['Gastos de desplazamiento (lugar/es · n.º de personas desplazadas)', 'Gastos de alojamiento (lugar/es · n.º de personas · n.º de días)', 'Otros gastos (detallados)'];
+  const fila = (a, i, k) => { const d = GVS.datos[a.id] || { personas: 0, dias: 0, p: [0, 0, 0] }; const real = gastos(r => r.act === a.id && r.f.startsWith(GVS.anio) && cg(r.conc).gv === GV_G[k]).reduce((s, r) => s + r.total, 0); const det = [` - ${d.personas} personas`, ` - ${d.personas} personas - ${d.dias} días`, ' - ' + [...new Set(gastos(r => r.act === a.id && cg(r.conc).gv === 'Otros gastos').map(r => cg(r.conc).res.toLowerCase()))].join('/')]; return { html: `<tr><td>${i + 1}. ${esc(a.nombre)} (${esc(a.lugar)}, ${esc(a.pais)})${det[k]}</td>${tdn(d.p[k])}${tdn(real, real > d.p[k] ? 'style="color:var(--rojo)"' : '')}${tdn(real)}</tr>`, p: d.p[k], r: real } };
+  let P = 0, R = 0, body = ''; GV_G.forEach((g, k) => { body += `<tr class="sec"><td colspan="4">${tit[k]}</td></tr>`; as.forEach((a, i) => { const f = fila(a, i, k); P += f.p; R += f.r; body += f.html }) });
+  const ing = ingresos(r => r.f.startsWith(GVS.anio)); const grp = {}; ing.forEach(r => { const k = ci(r.conc).gv; (grp[k] ??= []).push(r) });
+  return `<div class="rep">${cab('ANEXO I · Presupuesto liquidado', 'Gobierno Vasco · año ' + GVS.anio)}<h3>GASTOS</h3><table data-hoja="Anexo I gastos"><tr><th>Concepto</th><th class="n">Presupuestado</th><th class="n">Realizado</th><th class="n">Justificado</th></tr>${body}<tr class="tot"><td>Total</td>${tdn(P)}${tdn(R)}${tdn(R)}</tr></table>
+  <h3>INGRESOS</h3><table data-hoja="Anexo I ingresos"><tr><th>Concepto</th><th class="n">Realizado</th></tr>${['Aportación de la entidad solicitante', 'Aportaciones de entes públicos', 'Aportaciones de entidades privadas', 'Otros ingresos'].map(k => `<tr class="sec"><td colspan="2">${k}</td></tr>${(grp[k] || []).length ? Object.entries((grp[k] || []).reduce((o, r) => (o[r.conc] = (o[r.conc] || 0) + r.total, o), {})).map(([c, v]) => `<tr><td>${esc(c)}</td>${tdn(v)}</tr>`).join('') : ''}`).join('')}<tr class="tot"><td>Total</td>${tdn(ing.reduce((s, r) => s + r.total, 0))}</tr></table>
+  <h3>I. ERANSKINA · Aurrekontu gauzatuta</h3><table data-hoja="I. Eranskina"><tr><th>Kontzeptua</th><th class="n">Aurrekontuan jasotakoa</th><th class="n">Gauzatutakoa</th><th class="n">Justifikatuta</th></tr>${['Joan-etorrietarako gastuak', 'Ostatu-gastuak', 'Beste gastu batzuk (xehatuak)'].map((t, k) => { let p = 0, r = 0; as.forEach((a, i) => { const f = fila(a, i, k); p += f.p; r += f.r }); return `<tr><td>${t}</td>${tdn(p)}${tdn(r)}${tdn(r)}</tr>` }).join('')}<tr class="tot"><td>Guztira</td>${tdn(P)}${tdn(R)}${tdn(R)}</tr></table>
+  <button class="btn sec peq" id="bGVd" style="margin-top:10px">Cambiar actividades, personas, días o presupuesto</button></div>` }
+function iBKIR() { const g = gastos(deTemp), i = ingresos(deTemp); const Gs = KIR_G.map(([k, eu, es]) => [eu, es, g.filter(r => cg(r.conc).kir === k).reduce((s, r) => s + r.total, 0)]); const Is = KIR_I.map(([k, eu, es]) => [eu, es, i.filter(r => ci(r.conc).kir === k).reduce((s, r) => s + r.total, 0)]);
+  let rows = ''; for (let k = 0; k < Math.max(Gs.length, Is.length); k++) { const a = Gs[k], b = Is[k]; rows += `<tr><td>${a ? `${a[0]} / ${a[1]}` : ''}</td>${a ? tdn(a[2]) : '<td></td>'}<td>${b ? `${b[0]} / ${b[1]}` : ''}</td>${b ? tdn(b[2]) : '<td></td>'}</tr>` }
+  return `<div class="rep">${cab('BALANCE TXURI-BERRI CURLING ' + temp, 'Elkartea/Club: CLUB HIELO TXURI-BERRI CURLING · Denboraldia/Temporada ' + temp)}<table data-hoja="Balance Kirolgi"><tr><th>GASTUAK / GASTOS</th><th class="n"></th><th>DIRU-SARRERAK / INGRESOS</th><th class="n"></th></tr>${rows}<tr class="tot"><td>GUZTIRA / TOTAL</td>${tdn(Gs.reduce((s, x) => s + x[2], 0))}<td>GUZTIRA / TOTAL</td>${tdn(Is.reduce((s, x) => s + x[2], 0))}</tr></table></div>` }
+function matriz(t = temp) { const as = ACT.filter(a => tempDe(a.ini) === t).sort((a, b) => (a.fija ? 1 : 0) - (b.fija ? 1 : 0) || a.ini.localeCompare(b.ini)); const M = {}; as.forEach(a => { M[a.id] = {}; RES_C.forEach(c => M[a.id][c] = 0) }); REG.filter(r => r.mov === 'gasto' && tempDe(r.f) === t).forEach(r => { if (M[r.act]) M[r.act][cg(r.conc).res] += r.total }); return { as, M } }
+function iRES() { const { as, M } = matriz();
+  const seg = `<div class="seg" style="margin-bottom:10px">${[['realizado', 'Realizado'], ['presupuesto', 'Presupuesto'], ['seguimiento', 'Seguimiento']].map(([k, t]) => `<button data-rm="${k}" class="${resModo === k ? 'on' : ''}">${t}</button>`).join('')}</div>`;
+  const P = (a, c) => +(PRES[a] || {})[c] || 0;
+  const cel = (a, c) => { const r = M[a][c], p = P(a, c); if (resModo === 'realizado') return r ? tdn(r) : '<td></td>'; if (resModo === 'presupuesto') return p ? tdn(p) : '<td></td>'; if (!r && !p) return '<td></td>'; const pc = p ? r / p : 2; const col = pc > 1 ? 'var(--rojo)' : pc > .85 ? 'var(--ambar)' : 'var(--verde)'; return `<td class="n" data-t="n" data-v="${r2(r)}"><span style="color:${col};font-weight:700">${eur(r)}</span><br><small class="aviso">de ${eur(p)}${p ? ' · ' + Math.round(pc * 100) + '%' : ''}</small></td>` };
+  const tf = a => { const r = RES_C.reduce((s, c) => s + M[a][c], 0), p = RES_C.reduce((s, c) => s + P(a, c), 0); return resModo === 'presupuesto' ? tdn(p) : resModo === 'realizado' ? tdn(r) : `<td class="n" data-t="n" data-v="${r2(r)}"><b>${eur(r)}</b><br><small class="aviso">de ${eur(p)}</small></td>` };
+  const tc = c => tdn(as.reduce((s, a) => s + (resModo === 'presupuesto' ? P(a.id, c) : M[a.id][c]), 0)); const GT = as.reduce((s, a) => s + RES_C.reduce((x, c) => x + (resModo === 'presupuesto' ? P(a.id, c) : M[a.id][c]), 0), 0);
+  return `<div class="rep">${cab('RESUMEN DETALLADO GASTOS', 'Temporada ' + temp + (resModo === 'seguimiento' ? ' · a ' + fF(HOY) : resModo === 'presupuesto' ? ' · presupuesto' : ''))}${seg}<table data-hoja="Resumen ${resModo}"><tr><th>Actividad</th>${RES_C.map(c => `<th class="n">${c}</th>`).join('')}<th class="n">Total</th></tr>${as.map(a => `<tr><td>${esc(a.nombre)}</td>${RES_C.map(c => cel(a.id, c)).join('')}${tf(a.id)}</tr>`).join('')}<tr class="tot"><td>TOTAL</td>${RES_C.map(tc).join('')}${tdn(GT)}</tr></table>${resModo === 'seguimiento' ? '<p class="aviso">Verde: dentro de presupuesto · ámbar: por encima del 85 % · rojo: presupuesto superado.</p>' : ''}</div>` }
+const COL = { Desplazamiento: '#1f4e9c', Alojamiento: '#2f6fd0', Manutención: '#d63a2f', Inscripciones: '#e88a2d', 'Alquiler instalaciones': '#7a4fb0', 'Licencias deportivas': '#2e7d32', 'Material deportivo': '#0f8b8d', Fianzas: '#8a8f98', 'Adelanto jugadores': '#c2185b', 'Otros gastos': '#5f6b7a' };
+const FC = ['#1f4e9c', '#2e7d32', '#e88a2d', '#d63a2f', '#7a4fb0', '#0f8b8d', '#8a8f98', '#c2185b'];
+function iVIS() { const g = gastos(deTemp), i = ingresos(deTemp), tg = g.reduce((s, r) => s + r.total, 0), ti = i.reduce((s, r) => s + r.total, 0); const tprev = `${+temp.slice(0, 4) - 1}-${temp.slice(2, 4)}`; const prev = REG.filter(r => r.mov === 'gasto' && tempDe(r.f) === tprev).reduce((s, r) => s + r.total, 0);
+  const n = REG.filter(deTemp).length, conc = n ? REG.filter(r => deTemp(r) && r.estado === 'conciliado').length / n : 0;
+  const porC = {}; g.forEach(r => { const k = cg(r.conc).res; porC[k] = (porC[k] || 0) + r.total }); const cs = Object.entries(porC).sort((a, b) => b[1] - a[1]); const mx = cs[0]?.[1] || 1;
+  const { as, M } = matriz(); const act = as.map(a => [a, RES_C.reduce((s, c) => s + M[a.id][c], 0)]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]); const mxa = act[0]?.[1] || 1;
+  const ms = MESES_T(temp), mg = ms.map(m => g.filter(r => r.f.startsWith(m)).reduce((s, r) => s + r.total, 0)), mi = ms.map(m => i.filter(r => r.f.startsWith(m)).reduce((s, r) => s + r.total, 0)), mm = Math.max(1, ...mg, ...mi);
+  const fin = {}; i.forEach(r => fin[r.conc] = (fin[r.conc] || 0) + r.total); const fe = Object.entries(fin);
+  const pp = as.map(a => [a, RES_C.reduce((s, c) => s + M[a.id][c], 0), Object.values(PRES[a.id] || {}).reduce((s, v) => s + (+v || 0), 0)]).filter(x => x[2] > 0);
+  const ad = REG.filter(r => r.adelanto && r.adelanto.devuelto < r.total); const topP = Object.entries(g.reduce((o, r) => (o[r.marca || r.prov] = (o[r.marca || r.prov] || 0) + r.total, o), {})).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  return `<div class="rep">${cab('Informe económico de la temporada ' + temp, 'Situación a ' + fF(HOY))}
+  <div class="kpis"><div><b>${eur(tg)}</b><small>Gastos</small></div><div><b>${eur(ti)}</b><small>Ingresos</small></div><div><b style="color:${ti - tg >= 0 ? 'var(--verde)' : 'var(--rojo)'}">${eur(ti - tg)}</b><small>Resultado</small></div><div><b>${Math.round(conc * 100)} %</b><small>Justificantes conciliados</small></div><div><b>${eur(prev)}</b><small>Gasto total ${tprev}</small></div></div>
+  <h3>¿En qué gastamos?</h3>${cs.map(([c, v]) => `<div class="barrow"><span>${c}</span><div class="bar" style="width:${v / mx * 100}%;background:${COL[c] || '#1f4e9c'}"></div><span class="imp">${eur(v)} · ${Math.round(v / tg * 100)}%</span></div>`).join('') || '<p class="aviso">Sin gastos.</p>'}
+  <h3>¿Cuánto cuesta cada actividad?</h3>${act.map(([a, v]) => { const pers = new Set([...(a.mem?.equipos || []).flatMap(e => e.jug), ...(a.mem?.asis || []), ...(a.mem?.staff || [])]).size; const d = dd(a.ini, a.fin) + 1; return `<div class="barrow"><span>${esc(a.nombre)}${!a.fija && pers ? `<br><small class="aviso">${eur(v / (pers * d))} por persona y día</small>` : ''}</span><div class="stack" style="width:${v / mxa * 100}%">${RES_C.filter(c => M[a.id][c]).map(c => `<span title="${c}" style="width:${M[a.id][c] / v * 100}%;background:${COL[c]}"></span>`).join('')}</div><span class="imp">${eur(v)}</span></div>` }).join('')}
+  <div class="ley">${RES_C.filter(c => porC[c]).map(c => `<span><i style="background:${COL[c]}"></i>${c}</span>`).join('')}</div>
+  <h3>Evolución mensual</h3><div class="meses">${ms.map((_, k) => `<div><span style="height:${mg[k] / mm * 100}%;background:var(--rojo)" title="Gastos ${eur(mg[k])}"></span><span style="height:${mi[k] / mm * 100}%;background:var(--verde)" title="Ingresos ${eur(mi[k])}"></span></div>`).join('')}</div><div class="mlab">${ms.map(m => `<span>${nomMes(m)}</span>`).join('')}</div><div class="ley"><span><i style="background:var(--rojo)"></i>Gastos</span><span><i style="background:var(--verde)"></i>Ingresos</span></div>
+  <h3>¿Cómo nos financiamos?</h3>${ti ? `<div class="stack" style="height:28px">${fe.map(([c, v], k) => `<span style="width:${v / ti * 100}%;background:${FC[k % FC.length]}"></span>`).join('')}</div><div class="ley">${fe.map(([c, v], k) => `<span><i style="background:${FC[k % FC.length]}"></i>${esc(c)} ${Math.round(v / ti * 100)}%</span>`).join('')}</div>` : '<p class="aviso">Sin ingresos.</p>'}
+  <h3>Presupuesto vs. realizado</h3>${pp.map(([a, r, p]) => `<div class="barrow"><span>${esc(a.nombre)}</span><div class="stack"><span style="width:${Math.min(100, r / p * 100)}%;background:${r > p ? 'var(--rojo)' : r > p * .85 ? 'var(--ambar)' : 'var(--verde)'}"></span></div><span class="imp">${eur(r)} / ${eur(p)}</span></div>`).join('') || '<p class="aviso">Sin presupuesto.</p>'}
+  <h3>Control</h3><div class="kpis"><div><b>${REG.filter(r => deTemp(r) && r.estado !== 'conciliado').length}</b><small>Justificantes sin conciliar</small></div><div><b>${eur(ad.reduce((s, r) => s + r.total - r.adelanto.devuelto, 0))}</b><small>Adelantos pendientes</small></div></div>
+  <table data-hoja="Principales proveedores"><tr><th>Principales proveedores</th><th class="n">Gasto</th></tr>${topP.map(([p, v]) => `<tr><td>${esc(p)}</td>${tdn(v)}</tr>`).join('')}</table></div>` }
+
+// ============================================================
+//  MEMORIAS · actividades (ficha), plantilla y creación
+// ============================================================
+const FOTOS = {}; // id -> dataURL
+async function cargarFotos(ids) { const f = ids.filter(id => !FOTOS[id]); if (!f.length || DEMO) return; await Promise.all(f.map(async id => { const d = await leerDoc('fotos', id); if (d) FOTOS[id] = d.data })) }
+const personasDe = a => new Set([...(a.mem?.equipos || []).flatMap(e => e.jug), ...(a.mem?.asis || []), ...(a.mem?.staff || [])]).size;
+function wlDe(e) { const ps = (e.partidos || []).filter(p => /^\s*\d+\s*-\s*\d+\s*$/.test(p.res || '')); if (!ps.length) return { w: e.w, l: e.l }; let w = 0, l = 0; ps.forEach(p => { const [a, b] = p.res.split('-').map(Number); a > b ? w++ : l++ }); return { w, l } }
+function completa(a) { if (a.fija) return true; const m = a.mem || {}; if ((m.fotos || []).length < 1) return false; if (a.tipo === 'otros') return (m.asis || []).length > 0; return (m.equipos || []).length > 0 && m.equipos.every(e => { const x = wlDe(e); return e.nombre && e.jug.length && x.w !== '' && x.w != null && x.l !== '' && x.l != null && e.puesto }) }
+const plantT = () => PERS.filter(p => (p.temps || []).includes(temp)).sort((a, b) => a.n.localeCompare(b.n, 'es'));
+
+VISTAS.mact = function () {
+  if (actMem) return editorMem();
+  const as = actsT().filter(a => !a.fija).sort((a, b) => a.ini.localeCompare(b.ini)); const ok = as.filter(completa).length;
+  V(`<div class="kpis"><div><b class="estado-ok">${ok}</b><small>✓ Completadas</small></div><div><b class="estado-no">${as.length - ok}</b><small>✗ Sin completar</small></div></div>
+  <div class="card"><h2>Actividades de la temporada ${temp}</h2><p class="aviso" style="margin-top:0">Pulsa una actividad para rellenar sus datos de memoria. Las actividades se crean en Gestión › Actividades.</p>
+  ${as.map(a => `<div class="item click" data-am="${a.id}"><div class="l1"><span>${completa(a) ? '<span class="estado-ok">✓</span>' : '<span class="estado-no">✗</span>'} ${esc(a.nombre)}</span><span class="chip ${a.tipo === 'otros' ? 'inf' : 'pend'}">${a.tipo === 'otros' ? 'Otros' : 'Competición'}</span></div><div class="l2">${fF(a.ini)} · ${esc(a.lugar)} (${esc(a.pais)}) · ${esc(a.mod)} · ${esc(a.rep)}</div></div>`).join('') || '<p class="aviso">No hay actividades en esta temporada.</p>'}</div>`);
+  document.querySelectorAll('[data-am]').forEach(x => x.onclick = () => { actMem = x.dataset.am; VISTAS.mact(); window.scrollTo(0, 0) });
+};
+async function editorMem() {
+  const a = ACT.find(x => x.id === actMem); a.mem ??= { equipos: [], asis: [], staff: [], fotos: [] }; const m = a.mem; m.fotos ??= []; m.staff ??= []; m.asis ??= [];
+  const ro = !abierta(tempDe(a.ini)); const pl = plantT(); const jug = pl.filter(p => p.juega !== false && p.fun === 'Jugador/a'), stf = pl.filter(p => p.fun !== 'Jugador/a');
+  await cargarFotos(m.fotos);
+  const chk = (l, sel, name) => l.length ? `<div class="chk">${l.map(p => `<label><input type="checkbox" name="${name}" value="${p.id}" ${sel.includes(p.id) ? 'checked' : ''} ${ro ? 'disabled' : ''}>${esc(p.n)}</label>`).join('')}</div>` : '<p class="aviso">No hay nadie en la plantilla de esta temporada (Memorias › Plantilla).</p>';
+  const partido = (p, i, j) => `<div class="g3" data-pt="${i}_${j}" style="align-items:end"><div><label>Rival</label><input data-pf="rival" value="${esc(p.rival)}" ${ro ? 'disabled' : ''}></div><div><label>País del rival</label>${selPais(`pp_${i}_${j}`, p.pais).replace('<select', `<select data-pf="pais" ${ro ? 'disabled' : ''}`)}</div><div style="display:flex;gap:6px"><div style="flex:1"><label>Resultado</label><input data-pf="res" value="${esc(p.res)}" placeholder="7-5" ${ro ? 'disabled' : ''}></div>${ro ? '' : `<button class="btn sec peq" data-qp="${i}_${j}" aria-label="Quitar partido" style="align-self:end">✕</button>`}</div></div>`;
+  const eqH = (e, i) => { const x = wlDe(e); const auto = (e.partidos || []).some(p => /\d+\s*-\s*\d+/.test(p.res || '')); return `<div class="eq" data-eq="${i}"><div class="g2"><div><label>Nombre del equipo</label><input data-f="nombre" value="${esc(e.nombre)}" placeholder="Team Otaegi/Unanue" ${ro ? 'disabled' : ''}></div><div><label>Puesto final</label><input data-f="puesto" value="${esc(e.puesto)}" placeholder="2º" ${ro ? 'disabled' : ''}></div></div>
+  <div class="g3"><div><label>Victorias</label><input data-f="w" type="number" min="0" value="${x.w ?? ''}" ${ro || auto ? 'disabled' : ''}></div><div><label>Derrotas</label><input data-f="l" type="number" min="0" value="${x.l ?? ''}" ${ro || auto ? 'disabled' : ''}></div><div><label>Partidos jugados</label><input readonly value="${(+x.w || 0) + (+x.l || 0)}"></div></div>
+  ${auto ? '<p class="aviso">Victorias y derrotas calculadas con los resultados de los partidos.</p>' : ''}
+  <label>Jugadores</label>${chk(jug, e.jug, 'j' + i)}
+  <details ${(e.partidos || []).length ? 'open' : ''}><summary class="aviso" style="cursor:pointer">Partidos (opcional): rival, país y resultado</summary>${(e.partidos || []).map((p, j) => partido(p, i, j)).join('')}${ro ? '' : `<button class="btn sec peq" data-ap="${i}" style="margin-top:6px">+ Añadir partido</button>`}</details>
+  ${ro ? '' : `<div class="botones"><button class="btn sec peq" data-qeq="${i}">Quitar equipo</button></div>`}</div>` };
+  V(`<button class="btn sec peq" id="bVM" style="margin-bottom:10px">‹ Actividades</button>
+  <div class="card"><h2>${completa(a) ? '<span class="estado-ok">✓</span>' : '<span class="estado-no">✗</span>'} ${esc(a.nombre)}</h2>
+  <p class="aviso" style="margin-top:0">${fF(a.ini)}${a.fin !== a.ini ? ' – ' + fF(a.fin) : ''} · ${esc(a.lugar)} (${esc(a.pais)}) · ${esc(a.rep)} · ${esc(a.cat)}</p>
+  <div class="g2"><div><label for="mmMod">Modalidad</label><select id="mmMod" ${ro ? 'disabled' : ''}>${MODS.map(x => opt(x, x, x === a.mod)).join('')}</select></div><div><label for="mmTipo">Tipo</label><select id="mmTipo" ${ro ? 'disabled' : ''}>${opt('competicion', 'Competición', a.tipo !== 'otros')}${opt('otros', 'Otros (concentración/entrenamiento)', a.tipo === 'otros')}</select></div></div>
+  ${a.tipo === 'competicion' ? `<h3>Equipos participantes</h3><div id="eqs">${m.equipos.map(eqH).join('')}</div>${ro ? '' : '<button class="btn sec peq" id="bAddEq">+ Añadir equipo</button>'}` : `<h3>Jugadores que asistieron</h3>${chk(jug, m.asis, 'asis')}`}
+  <h3>Técnicos y delegados que acudieron</h3>${stf.length ? chk(stf, m.staff, 'staff') : '<p class="aviso">No hay técnicos ni delegados en la plantilla.</p>'}
+  <h3>Fotos (mínimo 1, máximo 4)</h3><div class="fotos">${m.fotos.map((id, k) => `<div>${FOTOS[id] ? `<img src="${FOTOS[id]}" alt="Foto ${k + 1}">` : '<div class="aviso">Cargando…</div>'}${ro ? '' : `<button data-qf="${k}" aria-label="Quitar foto">✕</button>`}</div>`).join('')}</div>
+  ${m.fotos.length < 4 && !ro ? '<label class="btn sec peq" style="margin:8px 0 0;color:var(--azt)">Añadir foto<input type="file" accept="image/*" id="iFA" class="oculto"></label>' : ''}${m.fotos.length ? '' : '<p class="aviso estado-no">Falta al menos una foto</p>'}
+  <div class="botones">${ro ? '' : '<button class="btn" id="bGM">Guardar</button>'}</div>${ro ? '<p class="aviso">Temporada cerrada: solo consulta.</p>' : ''}</div>`);
+  const leer = () => {
+    a.mod = $('mmMod').value; a.tipo = $('mmTipo').value;
+    if ($('eqs')) m.equipos = [...document.querySelectorAll('[data-eq]')].map(d => { const i = d.dataset.eq; const v = f => d.querySelector(`[data-f="${f}"]`).value; const partidos = [...d.querySelectorAll('[data-pt]')].map(x => ({ rival: x.querySelector('[data-pf="rival"]').value.trim(), pais: x.querySelector('[data-pf="pais"]').value, res: x.querySelector('[data-pf="res"]').value.trim() })); const e = { nombre: v('nombre').trim(), puesto: v('puesto').trim(), w: v('w') === '' ? '' : +v('w'), l: v('l') === '' ? '' : +v('l'), jug: [...d.querySelectorAll(`input[name="j${i}"]:checked`)].map(x => x.value), partidos }; const x = wlDe(e); e.w = x.w; e.l = x.l; return e });
+    if (document.querySelector('input[name="asis"]')) m.asis = [...document.querySelectorAll('input[name="asis"]:checked')].map(x => x.value);
+    m.staff = [...document.querySelectorAll('input[name="staff"]:checked')].map(x => x.value);
+  };
+  $('bVM').onclick = () => { actMem = null; VISTAS.mact() };
+  $('mmTipo').onchange = () => { leer(); editorMem() };
+  if ($('bAddEq')) $('bAddEq').onclick = () => { leer(); m.equipos.push({ nombre: '', jug: [], w: '', l: '', puesto: '', partidos: [] }); editorMem() };
+  document.querySelectorAll('[data-qeq]').forEach(b => b.onclick = async () => { if (!await confirmar('¿Quitar este equipo y sus partidos?', 'Quitar', 'Cancelar', 'rojo')) return; leer(); m.equipos.splice(+b.dataset.qeq, 1); editorMem() });
+  document.querySelectorAll('[data-ap]').forEach(b => b.onclick = () => { leer(); (m.equipos[+b.dataset.ap].partidos ??= []).push({ rival: '', pais: 'España', res: '' }); editorMem() });
+  document.querySelectorAll('[data-qp]').forEach(b => b.onclick = () => { leer(); const [i, j] = b.dataset.qp.split('_').map(Number); m.equipos[i].partidos.splice(j, 1); editorMem() });
+  document.querySelectorAll('[data-qf]').forEach(b => b.onclick = async () => { if (!await confirmar('¿Borrar esta foto?', 'Borrar', 'Cancelar', 'rojo')) return; leer(); const id = m.fotos.splice(+b.dataset.qf, 1)[0]; borrar('fotos', id).catch(() => { }); await guardarAct(a).catch(fallo); editorMem() });
+  if ($('iFA')) $('iFA').onchange = async e => {
+    const f = e.target.files[0]; if (!f) return; leer(); toast('Subiendo foto…');
+    try { const data = await comprimir(f, 1000, .72); const id = nid(); await guardar('fotos', { id, act: a.id, data, en: new Date().toISOString() }); FOTOS[id] = data; m.fotos.push(id); await guardarAct(a);
+      if (CONFIG.scriptUrl && !DEMO) { comprimir(f, 2400, .9).then(d => script({ accion: 'guardarFoto', carpeta: 'Actividades', imagen: d.split(',')[1], mime: 'image/jpeg', nombre: `${a.ini}_${a.nombre.replace(/[^\w\- ]+/g, '').slice(0, 40)}_${m.fotos.length}.jpg` })).catch(() => { }) }
+      editorMem() } catch (er) { fallo(er) }
+  };
+  if ($('bGM')) $('bGM').onclick = async () => { leer(); for (const eq of m.equipos) { const x = wlDe(eq); if (eq.partidos?.length && eq.partidos.some(p => p.res && !/^\s*\d+\s*-\s*\d+\s*$/.test(p.res))) return toast('Resultado con formato 7-5 en cada partido') } try { await guardarAct(a); toast(completa(a) ? 'Memoria de la actividad completada ✓' : 'Guardado. Aún faltan datos para completarla'); actMem = null; VISTAS.mact() } catch (e) { fallo(e) } };
+}
+
+VISTAS.plantilla = function () {
+  const pl = plantT(); const ro = !editable(); const fuera = PERS.filter(p => !(p.temps || []).includes(temp));
+  const g = (t, f) => { const l = pl.filter(f); return `<h3>${t} (${l.length})</h3>${l.map(p => `<div class="item"><div class="l1"><span>${esc(p.n)}</span><span>${p.lic ? '<span class="chip ok">Licencia</span>' : '<span class="chip pend">Sin licencia</span>'} ${ro ? '' : `<button class="btn sec peq" data-qt="${p.id}">Quitar</button>`}</span></div><div class="l2">${esc(p.fun)} · ${p.sx === 'F' ? 'Femenino' : 'Masculino'}${p.socio ? ' · socio/a' : ''}</div></div>`).join('') || '<p class="aviso">Nadie.</p>'}` };
+  V(`<div class="card"><h2>Plantilla de la temporada ${temp}</h2><p class="aviso" style="margin-top:0">De aquí salen las licencias de la memoria y las personas que se marcan en cada actividad. Las personas se dan de alta en Ajustes › Socios y cuotas.</p>
+  ${g('Licencias femeninas', p => p.fun === 'Jugador/a' && p.sx === 'F')}${g('Licencias masculinas', p => p.fun === 'Jugador/a' && p.sx === 'M')}${g('Técnicos y delegados', p => p.fun !== 'Jugador/a')}</div>
+  ${ro ? '' : `<div class="card"><h2>Añadir a la plantilla</h2>${fuera.length ? `<div class="chk">${fuera.map(p => `<label><input type="checkbox" data-add="${p.id}">${esc(p.n)}</label>`).join('')}</div><div class="botones"><button class="btn" id="bPA">Añadir marcados</button></div>` : '<p class="aviso">Todas las personas dadas de alta ya están en la plantilla. Para añadir una nueva, ve a Ajustes › Socios y cuotas.</p>'}${PERS.length && !pl.length ? `<button class="btn sec peq" id="bCopia">Copiar la plantilla de la temporada anterior</button>` : ''}</div>`}`);
+  document.querySelectorAll('[data-qt]').forEach(b => b.onclick = async () => { const p = PERS.find(x => x.id === b.dataset.qt); p.temps = (p.temps || []).filter(t => t !== temp); await G('personas', p); VISTAS.plantilla() });
+  if ($('bPA')) $('bPA').onclick = async () => { for (const c of document.querySelectorAll('[data-add]:checked')) { const p = PERS.find(x => x.id === c.dataset.add); p.temps = [...(p.temps || []), temp]; await G('personas', p) } toast('Plantilla actualizada'); VISTAS.plantilla() };
+  if ($('bCopia')) $('bCopia').onclick = async () => { const ant = `${+temp.slice(0, 4) - 1}-${temp.slice(2, 4)}`; for (const p of PERS.filter(x => (x.temps || []).includes(ant))) { p.temps = [...p.temps, temp]; await G('personas', p) } VISTAS.plantilla() };
+};
+
+// ----- crear memoria -----
+const MF = { tipo: 'deportiva', per: 'temp', val: '', cat: '', ori: '', mod: '', rep: '', sinEv: true, sel: null };
+function actsFiltro() { return ACT.filter(a => !a.fija && (MF.per === 'temp' ? tempDe(a.ini) === MF.val : a.ini.startsWith(MF.val)) && (!MF.cat || a.cat === MF.cat) && (!MF.ori || (MF.ori === 'España') === (a.pais === 'España')) && (!MF.mod || a.mod === MF.mod) && (!MF.rep || a.rep === MF.rep)).sort((a, b) => a.ini.localeCompare(b.ini)) }
+VISTAS.crear = function () {
+  const vals = MF.per === 'temp' ? tempsLista() : [...new Set([HOY.slice(0, 4), ...ACT.map(a => a.ini.slice(0, 4))])].sort().reverse(); if (!vals.includes(MF.val)) MF.val = MF.per === 'temp' ? temp : vals[0];
+  const as = actsFiltro(); if (!MF.sel) MF.sel = new Set(as.map(a => a.id));
+  V(`<div class="card"><h2>Crear memoria</h2>
+  <div class="seg" id="segT"><button data-t="deportiva" class="${MF.tipo === 'deportiva' ? 'on' : ''}">Memoria deportiva</button><button data-t="economica" class="${MF.tipo === 'economica' ? 'on' : ''}">Memoria económica</button></div>
+  <div class="g3"><div><label for="mPer">Periodo</label><select id="mPer">${opt('temp', 'Temporada', MF.per === 'temp')}${opt('anio', 'Año natural', MF.per === 'anio')}</select></div><div><label for="mVal">${MF.per === 'temp' ? 'Temporada' : 'Año'}</label><select id="mVal">${vals.map(v => opt(v, v, v === MF.val)).join('')}</select></div>
+  <div><label for="mCat">Categoría</label><select id="mCat">${opt('', 'Todas')}${CFG.categorias.map(c => opt(c, c, c === MF.cat)).join('')}</select></div>
+  <div><label for="mOri">Origen</label><select id="mOri">${[['', 'Todos'], ['España', 'En España'], ['Ext', 'Fuera de España']].map(([v, t]) => opt(v, t, v === MF.ori)).join('')}</select></div>
+  <div><label for="mMod">Modalidad</label><select id="mMod">${opt('', 'Todas')}${MODS.map(m => opt(m, m, m === MF.mod)).join('')}</select></div>
+  <div><label for="mRep">Representación</label><select id="mRep">${[['', 'Todas'], ['Club', 'Club'], ['Selección española', 'Selección española']].map(([v, t]) => opt(v, t, v === MF.rep)).join('')}</select></div></div>
+  ${MF.tipo === 'economica' ? `<div class="chk" style="margin-top:10px"><label><input type="checkbox" id="mSE" ${MF.sinEv ? 'checked' : ''}>Incluir «Gastos sin evento» (licencias, comisiones…)</label></div>` : ''}
+  <h3>Actividades (${as.length}) <button class="btn sec peq" id="mTodas">Todas</button> <button class="btn sec peq" id="mNing">Ninguna</button></h3>
+  ${as.map(a => `<label class="par" style="font-weight:400;color:var(--ink);margin:0 0 6px"><input type="checkbox" data-sel="${a.id}" ${MF.sel.has(a.id) ? 'checked' : ''}><div><b>${completa(a) ? '<span class="estado-ok">✓</span>' : '<span class="estado-no">✗</span>'} ${esc(a.nombre)}</b><div class="l2">${fF(a.ini)} · ${esc(a.lugar)} (${esc(a.pais)}) · ${esc(a.mod)} · ${esc(a.rep)}</div></div></label>`).join('') || '<p class="aviso">Ninguna actividad con estos filtros.</p>'}
+  <button class="btn" style="width:100%;margin-top:8px" id="bGen">Generar memoria</button></div><div id="memDoc"></div>`);
+  const re = () => { MF.sel = null; VISTAS.crear() };
+  $('segT').querySelectorAll('button').forEach(b => b.onclick = () => { MF.tipo = b.dataset.t; re() });
+  $('mPer').onchange = e => { MF.per = e.target.value; MF.val = ''; re() }; $('mVal').onchange = e => { MF.val = e.target.value; re() };
+  [['mCat', 'cat'], ['mOri', 'ori'], ['mMod', 'mod'], ['mRep', 'rep']].forEach(([i, k]) => $(i).onchange = e => { MF[k] = e.target.value; re() });
+  if ($('mSE')) $('mSE').onchange = e => { MF.sinEv = e.target.checked };
+  document.querySelectorAll('[data-sel]').forEach(c => c.onchange = () => { c.checked ? MF.sel.add(c.dataset.sel) : MF.sel.delete(c.dataset.sel) });
+  $('mTodas').onclick = () => { MF.sel = new Set(as.map(a => a.id)); VISTAS.crear() }; $('mNing').onclick = () => { MF.sel = new Set(); VISTAS.crear() };
+  $('bGen').onclick = async () => {
+    const sel = as.filter(a => MF.sel.has(a.id)); if (!sel.length && !(MF.tipo === 'economica' && MF.sinEv)) return toast('Elige al menos una actividad');
+    $('bGen').textContent = 'Generando…'; if (MF.tipo === 'deportiva') await cargarFotos(sel.flatMap(a => a.mem?.fotos || []));
+    $('memDoc').innerHTML = `<h3>Documento</h3>${zoomUI(MF.tipo === 'deportiva' ? docDep(sel) : docEco(sel), botonesExp(true, MF.tipo === 'economica'))}`;
+    initZoom('mem_' + MF.tipo); enlazarExp(`Memoria ${MF.tipo} ${MF.val}`, false); $('bGen').textContent = 'Generar memoria'; $('memDoc').scrollIntoView({ behavior: 'smooth' });
+  };
+};
+const perTxt = () => MF.per === 'temp' ? MF.val : 'AÑO ' + MF.val;
+const filtTxt = () => [MF.cat, MF.ori === 'España' ? 'En España' : MF.ori === 'Ext' ? 'Fuera de España' : '', MF.mod, MF.rep].filter(Boolean).join(' · ');
+const chPag = t => `<div class="ch"><span>${esc(CLUB.nombre)}</span><span>${esc(t)}</span></div>`;
+const rangoF = a => { const i = a.ini.split('-'), f = a.fin.split('-'); return a.ini === a.fin ? `${i[2]}/${i[1]}/${i[0]}` : i[1] === f[1] ? `${i[2]}-${f[2]}/${f[1]}/${f[0]}` : `${i[2]}/${i[1]}-${f[2]}/${f[1]}/${f[0]}` };
+function galeria(a) { const fs = (a.mem?.fotos || []).map(id => FOTOS[id]).filter(Boolean); if (!fs.length) return ''; return `<div class="fg fg${fs.length}">${fs.map(s => `<img src="${s}" alt="">`).join('')}</div>` }
+function docDep(sel) {
+  const S = CFG.mem.secD; const tit = CFG.mem.titD.replace('{periodo}', perTxt()); const temps = [...new Set(sel.map(a => tempDe(a.ini)))];
+  const pl = PERS.filter(p => (p.temps || []).some(t => temps.includes(t)));
+  const comp = sel.filter(a => a.tipo === 'competicion'), otr = sel.filter(a => a.tipo === 'otros'), inc = sel.filter(a => !completa(a));
+  const eqs = comp.flatMap(a => (a.mem?.equipos || []).map(e => ({ ...e, ...wlDe(e), a })));
+  const W = eqs.reduce((s, e) => s + (+e.w || 0), 0), L = eqs.reduce((s, e) => s + (+e.l || 0), 0); const pod = eqs.filter(e => /^[123]\s*º?$/.test((e.puesto || '').replace('º', '').trim()));
+  const paises = [...new Set(sel.map(a => a.pais))]; const lugar = a => esc(a.lugar) + (a.pais !== 'España' ? ' (' + esc(a.pais) + ')' : '');
+  let h = inc.length ? `<p class="cerrada" style="width:760px;margin:0 auto 10px">${inc.length} actividad(es) sin completar: saldrán sin resultados o sin foto.</p>` : '';
+  if (S.Portada) h += `<div class="pag portada"><h1>MEMORIA</h1><div style="font-size:34px;font-weight:800">${esc(perTxt())}</div><div style="font-size:28px;font-weight:700">CURLING</div>${filtTxt() ? `<p>${esc(filtTxt())}</p>` : ''}<img src="${LOGO}" alt=""></div>`;
+  if (S['Licencias y técnicos']) { const lf = pl.filter(p => p.fun === 'Jugador/a' && p.sx === 'F' && p.lic), lm = pl.filter(p => p.fun === 'Jugador/a' && p.sx === 'M' && p.lic), st = pl.filter(p => p.fun !== 'Jugador/a');
+    h += `<div class="pag">${chPag(tit)}<h2>Jugadores · ${esc(perTxt())}</h2><p><b>Jugadores con licencia de competición</b></p><div class="g2"><div><b>Licencias femeninas (${lf.length})</b><ul>${lf.map(p => `<li>${esc(p.n)}</li>`).join('')}</ul></div><div><b>Licencias masculinas (${lm.length})</b><ul>${lm.map(p => `<li>${esc(p.n)}</li>`).join('')}</ul></div></div>${st.length ? `<p><b>Técnicos y delegados</b></p><ul>${st.map(p => `<li>${esc(p.n)} · ${esc(p.fun)}</li>`).join('')}</ul>` : ''}</div>` }
+  if (S['Planificación']) h += `<div class="pag">${chPag(tit)}<h2>Resumen de planificación y participación en campeonatos y torneos</h2><table><tr><th>Fecha</th><th>Competición</th><th>Lugar</th></tr>${comp.map(a => `<tr><td>${rangoF(a)}</td><td>${esc(a.nombre)}</td><td>${lugar(a)}</td></tr>`).join('')}</table>${otr.length ? `<h3>Otros</h3><table><tr><th>Fecha</th><th>Evento</th><th>Lugar</th></tr>${otr.map(a => `<tr><td>${rangoF(a)}</td><td>${esc(a.nombre)}</td><td>${lugar(a)}</td></tr>`).join('')}</table>` : ''}</div>`;
+  if (S['Resumen de resultados']) h += `<div class="pag">${chPag(tit)}<h2>La temporada en cifras</h2><div class="kpis"><div><b>${comp.length}</b><small>Competiciones</small></div><div><b>${otr.length}</b><small>Concentraciones y entrenamientos</small></div><div><b>${paises.length}</b><small>Países</small></div><div><b>${W}W / ${L}L</b><small>Partidos ganados / perdidos</small></div><div><b>${pod.length}</b><small>Podios</small></div><div><b>${pod.filter(e => /^1/.test(e.puesto)).length}</b><small>Títulos</small></div></div>
+  <h3>Podios</h3>${pod.map(e => `<div class="barrow"><span><b>${esc(e.puesto)}</b> ${esc(e.a.nombre)}</span><div class="bar" style="width:${/^1/.test(e.puesto) ? 100 : /^2/.test(e.puesto) ? 75 : 50}%;background:${/^1/.test(e.puesto) ? '#d4a017' : /^2/.test(e.puesto) ? '#9aa4b1' : '#b0703c'}"></div><span>${esc(e.nombre)}</span></div>`).join('') || '<p class="aviso">Sin podios.</p>'}
+  <h3>Por modalidad</h3>${MODS.map(mo => { const n = sel.filter(a => a.mod === mo).length; return n ? `<div class="barrow"><span>${mo}</span><div class="bar" style="width:${n / sel.length * 100}%"></div><span>${n}</span></div>` : '' }).join('')}
+  <h3>Club / Selección española</h3>${['Club', 'Selección española'].map(r => { const n = sel.filter(a => a.rep === r).length; return `<div class="barrow"><span>${r}</span><div class="bar" style="width:${n / Math.max(1, sel.length) * 100}%;background:${r === 'Club' ? '#1f4e9c' : '#d63a2f'}"></div><span>${n}</span></div>` }).join('')}</div>`;
+  if (S['Resultados']) { let k = 0; h += `<div class="pag">${chPag(tit)}<h2>Torneos, campeonatos y entrenamientos: puestos y resultados</h2>${sel.map(a => { const g = galeria(a); const izq = k++ % 2 === 1; const txt = `<div><b>${esc(a.nombre)}</b> <span class="chip ${a.rep === 'Club' ? 'inf' : 'mal'}">${esc(a.rep)}</span><div class="aviso">${rangoF(a)} · ${lugar(a)} · ${esc(a.mod)}</div>
+    ${a.tipo === 'competicion' ? ((a.mem?.equipos || []).length ? a.mem.equipos.map(e => { const x = wlDe(e); return `<div style="display:flex;justify-content:space-between;gap:8px;margin-top:4px"><span>${esc(e.nombre)}: ${e.jug.map(pnCorto).join(', ')}</span><span class="imp"><b>${x.w}W/${x.l}L</b> · <b>${esc(e.puesto || '–')}</b></span></div>${(e.partidos || []).length ? `<table style="font-size:12px;margin:4px 0 6px"><tr><th>Rival</th><th>País</th><th class="n">Resultado</th></tr>${e.partidos.map(p => `<tr><td>${esc(p.rival)}</td><td>${esc(p.pais)}</td><td class="n">${esc(p.res)}</td></tr>`).join('')}</table>` : ''}` }).join('') : '<div class="estado-no">Sin resultados</div>') : `<div style="margin-top:4px">${(a.mem?.asis || []).map(pnCorto).join(', ') || '<span class="estado-no">Sin asistentes</span>'}</div>`}
+    ${(a.mem?.staff || []).length ? `<div class="aviso">Técnicos y delegados: ${a.mem.staff.map(id => esc(pn(id))).join(', ')}</div>` : ''}</div>`;
+    const n = (a.mem?.fotos || []).length; const ancho = n >= 3 ? '300px' : n === 2 ? '260px' : '220px';
+    return `<div style="display:grid;grid-template-columns:${g ? (izq ? `${ancho} 1fr` : `1fr ${ancho}`) : '1fr'};gap:14px;border-bottom:1px solid #d9dee8;padding:12px 0;page-break-inside:avoid">${g && izq ? g + txt : txt + g}</div>` }).join('')}</div>` }
+  if (S.Agradecimientos) h += `<div class="pag">${chPag(tit)}<h2>Agradecimientos</h2><ul>${CFG.mem.agr.map(x => `<li>${esc(x)}</li>`).join('')}</ul><p style="font-size:30px;font-weight:800;color:#1f4e9c;text-align:center;margin-top:30px">¡MUCHAS GRACIAS!<br>MILA ESKER!</p></div>`;
+  return h;
+}
+function docEco(sel) {
+  const S = CFG.mem.secE; const tit = CFG.mem.titE.replace('{periodo}', perTxt()); const ids = new Set(sel.map(a => a.id));
+  const enP = r => MF.per === 'temp' ? tempDe(r.f) === MF.val : r.f.startsWith(MF.val); const okA = r => ids.has(r.act) || (MF.sinEv && ACT.find(a => a.id === r.act)?.fija);
+  const g = REG.filter(r => r.mov === 'gasto' && enP(r) && okA(r)), i = REG.filter(r => r.mov === 'ingreso' && enP(r) && okA(r));
+  const tg = g.reduce((s, r) => s + r.total, 0), ti = i.reduce((s, r) => s + r.total, 0), res = ti - tg;
+  const porC = {}; g.forEach(r => { const k = cg(r.conc).res; porC[k] = (porC[k] || 0) + r.total }); const cs = Object.entries(porC).sort((a, b) => b[1] - a[1]);
+  const porI = {}; i.forEach(r => { porI[r.conc] = (porI[r.conc] || 0) + r.total }); const is = Object.entries(porI).sort((a, b) => b[1] - a[1]);
+  const subv = is.filter(([k]) => /Subvención|RFEDH/.test(k)).reduce((s, x) => s + x[1], 0), prop = is.filter(([k]) => /Cuotas|Patrocinio/.test(k)).reduce((s, x) => s + x[1], 0);
+  const porA = ACT.filter(a => ids.has(a.id) || (MF.sinEv && a.fija && g.some(r => r.act === a.id))).map(a => { const v = g.filter(r => r.act === a.id).reduce((s, r) => s + r.total, 0); return { a, v, pers: personasDe(a) || a.gv?.personas || 0, dias: dd(a.ini, a.fin) + 1, p: Object.values(PRES[a.id] || {}).reduce((s, x) => s + (+x || 0), 0) } }).filter(x => x.v > 0 || x.p > 0).sort((x, y) => y.v - x.v);
+  const mx = Math.max(1, ...porA.map(x => x.v));
+  const grp = f => { const o = {}; porA.filter(x => !x.a.fija).forEach(x => { const k = f(x.a); o[k] = (o[k] || 0) + x.v }); return Object.entries(o).sort((a, b) => b[1] - a[1]) };
+  const bars = (arr, col) => { const m = Math.max(1, ...arr.map(x => x[1])); return arr.map(([k, v], n) => `<div class="barrow"><span>${esc(k)}</span><div class="bar" style="width:${v / m * 100}%;background:${col ? col(k, n) : '#1f4e9c'}"></div><span class="imp">${eur(v)}</span></div>`).join('') || '<p class="aviso">Sin datos.</p>' };
+  const ms = MF.per === 'temp' ? MESES_T(MF.val) : Array.from({ length: 12 }, (_, k) => `${MF.val}-${String(k + 1).padStart(2, '0')}`);
+  const mg = ms.map(m => g.filter(r => r.f.startsWith(m)).reduce((s, r) => s + r.total, 0)), mi = ms.map(m => i.filter(r => r.f.startsWith(m)).reduce((s, r) => s + r.total, 0)), mm = Math.max(1, ...mg, ...mi);
+  let acc = 0; const sal = ms.map((_, k) => acc += mi[k] - mg[k]);
+  const ad = REG.filter(r => r.adelanto && r.adelanto.devuelto < r.total && okA(r)), sc = [...g, ...i].filter(r => r.estado !== 'conciliado');
+  const top = cs[0], ext = grp(a => a.pais === 'España' ? 'En España' : 'Fuera de España').find(x => x[0] === 'Fuera de España');
+  const concl = [`El periodo se cierra con un resultado de ${eur(res)} (${eur(ti)} de ingresos frente a ${eur(tg)} de gastos).`, top && tg ? `La principal partida de gasto es ${top[0].toLowerCase()}, con el ${Math.round(top[1] / tg * 100)} % del total.` : '', ti ? `Las subvenciones y ayudas federativas suponen el ${Math.round(subv / ti * 100)} % de los ingresos; cuotas y patrocinio, el ${Math.round(prop / ti * 100)} %.` : '', ext ? `La actividad fuera de España concentra ${eur(ext[1])} de gasto.` : '', ad.length ? `Quedan ${eur(ad.reduce((s, r) => s + r.total - r.adelanto.devuelto, 0))} de adelantos a jugadores pendientes de devolver.` : ''].filter(Boolean);
+  let h = '';
+  if (S.Portada) h += `<div class="pag portada"><h1>MEMORIA ECONÓMICA</h1><div style="font-size:34px;font-weight:800">${esc(perTxt())}</div><div style="font-size:24px;font-weight:700">CLUB HIELO TXURI-BERRI · CURLING</div>${filtTxt() ? `<p>${esc(filtTxt())}</p>` : ''}<img src="${LOGO}" alt=""></div>`;
+  if (S.Resumen) h += `<div class="pag">${chPag(tit)}<h2>Resumen del periodo</h2><div class="kpis"><div><b>${eur(ti)}</b><small>Ingresos</small></div><div><b>${eur(tg)}</b><small>Gastos</small></div><div><b style="color:${res >= 0 ? '#2e7d32' : '#d63a2f'}">${eur(res)}</b><small>Resultado</small></div><div><b>${sel.length}</b><small>Actividades</small></div><div><b>${ti ? Math.round(subv / ti * 100) : 0} %</b><small>Dependencia de subvenciones</small></div><div><b>${tg ? Math.round(prop / tg * 100) : 0} %</b><small>Gasto cubierto con recursos propios</small></div></div>
+  ${S.Conclusiones ? `<h3>Conclusiones</h3><div contenteditable="true" style="border:1px dashed #d9dee8;border-radius:8px;padding:10px">${concl.map(c => `<p style="margin:4px 0">${esc(c)}</p>`).join('')}</div><p class="aviso">Puedes editar este texto antes de descargar el PDF.</p>` : ''}</div>`;
+  if (S['Cuenta de resultados']) h += `<div class="pag">${chPag(tit)}<h2>Cuenta de resultados</h2><div class="g2" style="align-items:start"><table data-hoja="Ingresos"><tr><th>Ingresos</th><th class="n">Importe</th><th class="n">%</th></tr>${is.map(([k, v]) => `<tr><td>${esc(k)}</td>${tdn(v)}<td class="n">${Math.round(v / ti * 100)} %</td></tr>`).join('')}<tr class="tot"><td>Total ingresos</td>${tdn(ti)}<td></td></tr></table>
+  <table data-hoja="Gastos"><tr><th>Gastos</th><th class="n">Importe</th><th class="n">%</th></tr>${cs.map(([k, v]) => `<tr><td>${esc(k)}</td>${tdn(v)}<td class="n">${Math.round(v / tg * 100)} %</td></tr>`).join('')}<tr class="tot"><td>Total gastos</td>${tdn(tg)}<td></td></tr></table></div>
+  <p style="font-size:20px;font-weight:800;text-align:right">Resultado: <span style="color:${res >= 0 ? '#2e7d32' : '#d63a2f'}">${eur(res)}</span></p><h3>Distribución del gasto</h3>${bars(cs, k => COL[k])}</div>`;
+  if (S['Financiación']) h += `<div class="pag">${chPag(tit)}<h2>¿Cómo se financia el club?</h2>${ti ? `<div class="stack" style="height:34px">${is.map(([k, v], n) => `<span style="width:${v / ti * 100}%;background:${FC[n % FC.length]}"></span>`).join('')}</div><div class="ley">${is.map(([k, v], n) => `<span><i style="background:${FC[n % FC.length]}"></i>${esc(k)} · ${Math.round(v / ti * 100)} %</span>`).join('')}</div>` : '<p class="aviso">Sin ingresos en el periodo.</p>'}
+  <div class="kpis" style="margin-top:12px"><div><b>${eur(subv)}</b><small>Subvenciones y ayudas federativas</small></div><div><b>${eur(prop)}</b><small>Cuotas y patrocinio</small></div><div><b>${eur(Math.max(0, tg - ti))}</b><small>Déficit a cubrir con fondos propios</small></div></div></div>`;
+  if (S['Coste por actividad']) h += `<div class="pag">${chPag(tit)}<h2>Coste por actividad</h2><table data-hoja="Coste por actividad"><tr><th>Actividad</th><th class="n">Gasto</th><th class="n">Personas</th><th class="n">Días</th><th class="n">€ persona/día</th></tr>${porA.map(x => `<tr><td>${esc(x.a.nombre)}</td>${tdn(x.v)}<td class="n">${x.a.fija ? '' : x.pers || '–'}</td><td class="n">${x.a.fija ? '' : x.dias}</td>${!x.a.fija && x.pers ? tdn(x.v / (x.pers * x.dias)) : '<td></td>'}</tr>`).join('')}</table>
+  <h3>Gasto por actividad</h3>${porA.map(x => `<div class="barrow"><span>${esc(x.a.nombre)}</span><div class="bar" style="width:${x.v / mx * 100}%"></div><span class="imp">${eur(x.v)}</span></div>`).join('')}</div>`;
+  if (S['España / extranjero, modalidad y representación']) h += `<div class="pag">${chPag(tit)}<h2>¿Dónde y en qué modalidad?</h2><h3>España / fuera de España</h3>${bars(grp(a => a.pais === 'España' ? 'En España' : 'Fuera de España'), k => k === 'En España' ? '#1f4e9c' : '#e88a2d')}<h3>Por país</h3>${bars(grp(a => a.pais), (k, n) => FC[n % FC.length])}<h3>Por modalidad</h3>${bars(grp(a => a.mod), (k, n) => FC[(n + 1) % FC.length])}<h3>Club / Selección española</h3>${bars(grp(a => a.rep), k => k === 'Club' ? '#1f4e9c' : '#d63a2f')}<h3>Por categoría</h3>${bars(grp(a => a.cat), (k, n) => FC[(n + 2) % FC.length])}</div>`;
+  if (S.Presupuesto) { const pp = porA.filter(x => x.p > 0); h += `<div class="pag">${chPag(tit)}<h2>Ejecución del presupuesto</h2>${pp.length ? `<table data-hoja="Presupuesto"><tr><th>Actividad</th><th class="n">Presupuestado</th><th class="n">Realizado</th><th class="n">Ejecución</th></tr>${pp.map(x => `<tr><td>${esc(x.a.nombre)}</td>${tdn(x.p)}${tdn(x.v)}<td class="n" style="color:${x.v > x.p ? '#d63a2f' : x.v > x.p * .85 ? '#b26a00' : '#2e7d32'};font-weight:700">${Math.round(x.v / x.p * 100)} %</td></tr>`).join('')}<tr class="tot"><td>Total</td>${tdn(pp.reduce((s, x) => s + x.p, 0))}${tdn(pp.reduce((s, x) => s + x.v, 0))}<td></td></tr></table>` : '<p class="aviso">Sin presupuesto para estas actividades.</p>'}</div>` }
+  if (S['Evolución mensual']) h += `<div class="pag">${chPag(tit)}<h2>Evolución mensual</h2><div class="meses">${ms.map((_, k) => `<div><span style="height:${mg[k] / mm * 100}%;background:#d63a2f"></span><span style="height:${mi[k] / mm * 100}%;background:#2e7d32"></span></div>`).join('')}</div><div class="mlab">${ms.map(m => `<span>${nomMes(m)}</span>`).join('')}</div><div class="ley"><span><i style="background:#d63a2f"></i>Gastos</span><span><i style="background:#2e7d32"></i>Ingresos</span></div>
+  <h3>Saldo acumulado</h3><table data-hoja="Saldo mensual"><tr>${ms.map(m => `<th class="n">${nomMes(m)}</th>`).join('')}</tr><tr>${sal.map(v => tdn(v, `style="color:${v >= 0 ? '#2e7d32' : '#d63a2f'}"`)).join('')}</tr></table></div>`;
+  if (S.Pendientes) h += `<div class="pag">${chPag(tit)}<h2>Situación pendiente</h2><div class="kpis"><div><b>${eur(ad.reduce((s, r) => s + r.total - r.adelanto.devuelto, 0))}</b><small>Adelantos por devolver</small></div><div><b>${sc.length}</b><small>Justificantes sin conciliar</small></div><div><b>${eur(sc.reduce((s, r) => s + r.total, 0))}</b><small>Importe sin conciliar</small></div></div>${ad.map(r => `<div class="item">${esc(r.adelanto.persona)} · ${eur(r.total - r.adelanto.devuelto)} pendiente</div>`).join('')}</div>`;
+  return h;
+}
+
+// ============================================================
+//  CALENDARIO (público: todos lo ven; miembros y administradores lo editan)
+// ============================================================
+let calMes = HOY.slice(0, 7), REV = [];
+const COLMOD = { 'Masculino': '#1f4e9c', 'Femenino': '#d63a2f', 'Dobles mixto': '#7a4fb0', 'Mixto': '#2e7d32' };
+const eventos = () => (puedeInterna() ? ACT.filter(a => !a.fija) : CAL).slice().sort((a, b) => a.ini.localeCompare(b.ini));
+const NOMBRE_MES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+const lugarTxt = a => `${esc(a.lugar)}${a.pais && a.pais !== 'España' ? ' (' + esc(a.pais) + ')' : ''}`;
+const ddmm = d => d.split('-').reverse().slice(0, 2).join('/');
+VISTAS.calmes = function () {
+  const [y, m] = calMes.split('-').map(Number); const dias = new Date(y, m, 0).getDate(); const ini = (new Date(y, m - 1, 1).getDay() + 6) % 7;
+  const ev = eventos(); const delMes = ev.filter(a => a.ini.slice(0, 7) <= calMes && a.fin.slice(0, 7) >= calMes);
+  const celdas = []; for (let k = 0; k < ini; k++) celdas.push('<div class="cd vacio"></div>');
+  for (let d = 1; d <= dias; d++) { const f = `${calMes}-${String(d).padStart(2, '0')}`; const es = delMes.filter(a => a.ini <= f && a.fin >= f);
+    celdas.push(`<div class="cd${f === HOY ? ' hoy' : ''}${puedeInterna() ? ' click' : ''}" data-dia="${f}"><span class="nd">${d}</span>${es.slice(0, 3).map(a => `<span class="ev" data-ev="${a.id}" style="background:${COLMOD[a.mod] || '#5f6b7a'}" title="${esc(a.nombre)}">${esc(a.nombre)}</span>`).join('')}${es.length > 3 ? `<span class="aviso" style="font-size:11px">+${es.length - 3}</span>` : ''}</div>`) }
+  V(`<div class="card"><div style="display:flex;align-items:center;gap:8px;justify-content:space-between;flex-wrap:wrap"><div style="display:flex;gap:6px;align-items:center"><button class="btn sec peq" id="cPrev" aria-label="Mes anterior">‹</button><h2 style="margin:0;min-width:150px;text-align:center;text-transform:capitalize">${NOMBRE_MES[m - 1]} ${y}</h2><button class="btn sec peq" id="cNext" aria-label="Mes siguiente">›</button><button class="btn sec peq" id="cHoy">Hoy</button></div>
+  ${puedeInterna() ? '<div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn peq" id="cNueva">+ Nueva actividad</button><label class="btn peq verde" style="margin:0;color:#fff">Foto de un calendario<input type="file" id="cFoto" accept="image/*,application/pdf" class="oculto"></label></div>' : ''}</div>
+  <div class="cal"><div class="cdh">L</div><div class="cdh">M</div><div class="cdh">X</div><div class="cdh">J</div><div class="cdh">V</div><div class="cdh">S</div><div class="cdh">D</div>${celdas.join('')}</div>
+  <div class="ley">${Object.entries(COLMOD).map(([k, c]) => `<span><i style="background:${c}"></i>${k}</span>`).join('')}</div>
+  ${puedeInterna() ? '<p class="aviso">Pulsa un día para crear una actividad en esa fecha, o una actividad para verla, editarla o borrarla.</p>' : ''}</div>
+  <div id="revision"></div>
+  <div class="card"><h3 style="margin-top:0">Actividades de ${NOMBRE_MES[m - 1]}</h3>${delMes.map(a => itemEv(a)).join('') || '<p class="aviso">No hay actividades este mes.</p>'}</div>`);
+  $('cPrev').onclick = () => { calMes = mesAnt(calMes); VISTAS.calmes() }; $('cNext').onclick = () => { calMes = mesSig(calMes); VISTAS.calmes() }; $('cHoy').onclick = () => { calMes = HOY.slice(0, 7); VISTAS.calmes() };
+  enlazarEv();
+  document.querySelectorAll('.cd.click').forEach(c => c.onclick = () => editarAct({ ini: c.dataset.dia, fin: c.dataset.dia, pais: 'España' }));
+  if ($('cNueva')) $('cNueva').onclick = () => editarAct({ ini: HOY, fin: HOY, pais: 'España' });
+  if ($('cFoto')) $('cFoto').onchange = e => leerFotoCal(e.target.files[0]);
+  pintarRevision();
+};
+VISTAS.callista = function () {
+  const ev = eventos().filter(a => a.fin >= HOY); const grupos = {}; ev.forEach(a => (grupos[a.ini.slice(0, 7)] ??= []).push(a));
+  V(`<div class="card"><h2>Próximas actividades</h2>${Object.entries(grupos).map(([k, l]) => `<h3 style="text-transform:capitalize">${NOMBRE_MES[+k.slice(5, 7) - 1]} ${k.slice(0, 4)}</h3>${l.map(itemEv).join('')}`).join('') || '<p class="aviso">No hay actividades próximas.</p>'}</div>`);
+  enlazarEv();
+};
+const itemEv = a => `<div class="item click" data-ev="${a.id}" style="border-left:5px solid ${COLMOD[a.mod] || '#5f6b7a'}"><div class="l1"><span>${esc(a.nombre)}</span><span class="imp">${a.ini === a.fin ? ddmm(a.ini) : ddmm(a.ini) + ' – ' + ddmm(a.fin)}</span></div><div class="l2">${lugarTxt(a)} · ${esc(a.mod)} · ${a.tipo === 'otros' ? 'Concentración / entrenamiento' : esc(a.cat)}${a.rep === 'Selección española' ? ' · <span class="chip mal">Selección española</span>' : ''}</div></div>`;
+function enlazarEv() { document.querySelectorAll('[data-ev]').forEach(x => x.onclick = e => { e.stopPropagation(); detalleEv(eventos().find(a => a.id === x.dataset.ev)) }) }
+async function detalleEv(a) {
+  if (!a) return; const edit = puedeInterna() && abierta(tempDe(a.ini));
+  const r = await dialogo(`<h2>${esc(a.nombre)}</h2><p><b>${fF(a.ini)}${a.fin !== a.ini ? ' – ' + fF(a.fin) : ''}</b></p><p>${lugarTxt(a)}</p><p><span class="chip inf">${esc(a.mod)}</span> <span class="chip inf">${a.tipo === 'otros' ? 'Otros' : 'Competición'}</span> <span class="chip inf">${esc(a.cat)}</span> <span class="chip ${a.rep === 'Selección española' ? 'mal' : 'inf'}">${esc(a.rep)}</span></p>`,
+    [...(edit ? [{ t: 'Borrar', c: 'rojo', v: 'b' }, { t: 'Editar', c: 'sec', v: 'e' }] : []), { t: 'Cerrar', v: '' }]);
+  if (r === 'e') editarAct(a);
+  if (r === 'b' && await borrarActividadFlujo(a)) pintar();
+}
+async function editarAct(a) {
+  if (!puedeInterna()) return;
+  const r = await dialogo(`<h2>${a.id ? 'Editar actividad' : 'Nueva actividad'}</h2>${formActHTML(a)}`, [{ t: 'Cancelar', c: 'sec', v: false }, { t: 'Guardar', v: true }]);
+  if (!r) return;
+  const vals = { ...a, nombre: $('aN').value, tipo: $('aT').value, cat: $('aC').value, mod: $('aM').value, rep: $('aR').value, lugar: $('aL').value, pais: $('aP').value, ini: $('aI').value, fin: $('aF').value };
+  const o = await guardarFormAct(a.id ? a : {});
+  if (!o) return editarAct(vals);
+  calMes = o.ini.slice(0, 7); pintar();
+}
+
+// ----- foto de un calendario: la IA propone eventos y se aceptan uno a uno -----
+async function leerFotoCal(f) {
+  if (!f) return;
+  if (DEMO || !CONFIG.scriptUrl) return toast('La lectura de fotos necesita el Apps Script configurado');
+  toast('Leyendo el calendario…');
+  try {
+    let data, mime;
+    if (f.type === 'application/pdf') { if (f.size > 15e6) return toast('PDF demasiado grande (máx. 15 MB)'); data = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result.split(',')[1]); fr.onerror = rej; fr.readAsDataURL(f) }); mime = 'application/pdf' }
+    else { data = (await comprimir(f, 2200, .85)).split(',')[1]; mime = 'image/jpeg' }
+    const { eventos: evs } = await script({ accion: 'leerCalendario', imagen: data, mime, hoy: HOY });
+    REV = (evs || []).map(e => ({ nombre: e.nombre || '', tipo: ['competicion', 'otros'].includes(e.tipo) ? e.tipo : '', cat: CFG.categorias.includes(e.cat) ? e.cat : '', mod: MODS.includes(e.mod) ? e.mod : '', rep: ['Club', 'Selección española'].includes(e.rep) ? e.rep : '', lugar: e.lugar || '', pais: PAISES.includes(e.pais) ? e.pais : '', ini: /^\d{4}-\d{2}-\d{2}$/.test(e.ini || '') ? e.ini : '', fin: /^\d{4}-\d{2}-\d{2}$/.test(e.fin || '') ? e.fin : '' }));
+    if (!REV.length) return toast('No se han encontrado eventos en la foto');
+    toast(`${REV.length} evento(s) encontrados: revísalos`); pintarRevision(); $('revision').scrollIntoView({ behavior: 'smooth' });
+  } catch (e) { toast('No se pudo leer: ' + e.message) }
+}
+const CAMPOS_REV = ['nombre', 'tipo', 'cat', 'mod', 'rep', 'lugar', 'pais', 'ini', 'fin'];
+function pintarRevision() {
+  const cont = $('revision'); if (!cont) return; if (!REV.length) { cont.innerHTML = ''; return }
+  const sel = (i, k, ops, v) => `<select data-rv="${i}|${k}" class="${v ? '' : 'falta'}">${opt('', '— pendiente —')}${ops.map(o => Array.isArray(o) ? opt(o[0], o[1], o[0] === v) : opt(o, o, o === v)).join('')}</select>`;
+  const inp = (i, k, v, t = 'text') => `<input data-rv="${i}|${k}" type="${t}" value="${esc(v)}" class="${v ? '' : 'falta'}">`;
+  cont.innerHTML = `<div class="card"><h2>Eventos encontrados en la foto (${REV.length})</h2><p class="aviso" style="margin-top:0">Revisa cada uno. Lo que no se ha podido leer aparece en rojo como pendiente. Solo se puede aceptar cuando no queda nada pendiente.</p>
+  ${REV.map((e, i) => { const dup = ACT.find(a => !a.fija && (nT(a.nombre) === nT(e.nombre) || (a.ini === e.ini && toks(a.nombre).some(t => nT(e.nombre).includes(t))))); return `<div class="eq" data-card="${i}">
+  ${dup ? `<p class="cerrada" style="margin:0 0 8px">Puede estar repetido: ya existe «${esc(dup.nombre)}» (${fF(dup.ini)}).</p>` : ''}
+  <label>Nombre</label>${inp(i, 'nombre', e.nombre)}
+  <div class="g2"><div><label>Tipo</label>${sel(i, 'tipo', [['competicion', 'Competición'], ['otros', 'Otros (concentración/entrenamiento)']], e.tipo)}</div><div><label>Categoría</label>${sel(i, 'cat', CFG.categorias, e.cat)}</div>
+  <div><label>Modalidad</label>${sel(i, 'mod', MODS, e.mod)}</div><div><label>Representación</label>${sel(i, 'rep', ['Club', 'Selección española'], e.rep)}</div>
+  <div><label>Lugar</label>${inp(i, 'lugar', e.lugar)}</div><div><label>País</label>${sel(i, 'pais', PAISES, e.pais)}</div>
+  <div><label>Fecha inicio</label>${inp(i, 'ini', e.ini, 'date')}</div><div><label>Fecha fin</label>${inp(i, 'fin', e.fin, 'date')}</div></div>
+  <div class="botones"><button class="btn sec" data-rvno="${i}">Cancelar</button><button class="btn verde" data-rvsi="${i}" ${CAMPOS_REV.every(k => e[k]) ? '' : 'disabled'}>Aceptar</button></div></div>` }).join('')}
+  <div class="botones"><button class="btn sec peq" id="rvTodo">Descartar todos</button></div></div>`;
+  cont.querySelectorAll('[data-rv]').forEach(x => x.oninput = x.onchange = () => { const [i, k] = x.dataset.rv.split('|'); REV[+i][k] = x.value; if (k === 'ini' && (!REV[+i].fin || REV[+i].fin < x.value)) { REV[+i].fin = x.value; const f = cont.querySelector(`[data-rv="${i}|fin"]`); f.value = x.value; f.classList.remove('falta') } x.classList.toggle('falta', !x.value); cont.querySelector(`[data-rvsi="${i}"]`).disabled = !CAMPOS_REV.every(c => REV[+i][c]) });
+  cont.querySelectorAll('[data-rvno]').forEach(b => b.onclick = () => { REV.splice(+b.dataset.rvno, 1); pintarRevision() });
+  $('rvTodo').onclick = async () => { if (await confirmar('¿Descartar todos los eventos encontrados?', 'Descartar', 'Cancelar')) { REV = []; pintarRevision() } };
+  cont.querySelectorAll('[data-rvsi]').forEach(b => b.onclick = async () => {
+    const e = REV[+b.dataset.rvsi]; if (!abierta(tempDe(e.ini))) return toast('Esa fecha es de una temporada cerrada');
+    const o = { id: nid(), mem: { equipos: [], asis: [], staff: [], fotos: [] }, creado: new Date().toISOString(), por: usuario.nombre, origen: 'foto', nombre: e.nombre.trim(), tipo: e.tipo, cat: e.cat, mod: e.mod, rep: e.rep, lugar: e.lugar.trim(), pais: e.pais, ini: e.ini, fin: e.fin >= e.ini ? e.fin : e.ini };
+    try { await guardarAct(o); ACT.push(o); REV.splice(+b.dataset.rvsi, 1); toast('Actividad añadida al calendario'); VISTAS.calmes() } catch (er) { fallo(er) }
+  });
+}
+
+// ============================================================
+//  CUOTAS
+// ============================================================
+const cfgCuota = t => { if (!CFG.cuotas[t]) { const ant = `${+t.slice(0, 4) - 1}-${t.slice(2, 4)}`; CFG.cuotas[t] = CFG.cuotas[ant] ? JSON.parse(JSON.stringify(CFG.cuotas[ant])) : { normal: 0, mant: 0, meses: Object.fromEntries(['08', '09', '10', '11', '12', '01', '02', '03', '04', '05', '06', '07'].map(m => [m, 'normal'])) } } return CFG.cuotas[t] };
+const cuoT = t => CUO[t] ??= { pagos: {}, ing: {} };
+const sociosT = t => { const ms = MESES_T(t); return PERS.filter(p => p.socio && (!p.alta || p.alta.slice(0, 7) <= ms[11]) && (!p.baja || p.baja.slice(0, 7) >= ms[0])).sort((a, b) => a.n.localeCompare(b.n, 'es')) };
+const debeMes = (p, ym) => (!p.alta || p.alta.slice(0, 7) <= ym) && (!p.baja || p.baja.slice(0, 7) >= ym);
+const impMes = (t, ym) => { const c = cfgCuota(t); const tipo = c.meses[ym.slice(5, 7)]; return tipo === 'normal' ? +c.normal || 0 : tipo === 'mant' ? +c.mant || 0 : 0 };
+let tGuardarCuo;
+const guardarCuo = t => { clearTimeout(tGuardarCuo); tGuardarCuo = setTimeout(() => G('cuotas', { id: t, ...cuoT(t) }), 700) };
+VISTAS.cuadricula = function () {
+  const ms = MESES_T(temp), so = sociosT(temp), C = cuoT(temp), c = cfgCuota(temp), ro = !editable();
+  const pago = (p, ym) => C.pagos[p.id]?.[ym];
+  let cobr = 0, pend = 0; const col = ms.map(() => 0);
+  so.forEach(p => ms.forEach((ym, k) => { if (!debeMes(p, ym) || ym > HOY.slice(0, 7)) return; const x = pago(p, ym); if (x?.p) { cobr += x.imp; col[k] += x.imp } else pend += impMes(temp, ym) }));
+  V(`<div class="kpis"><div><b>${eur(cobr)}</b><small>Cobrado</small></div><div><b style="color:var(--rojo)">${eur(pend)}</b><small>Pendiente hasta hoy</small></div><div><b>${so.length}</b><small>Socios</small></div><div><b>${eur(c.normal)} / ${eur(c.mant)}</b><small>Cuota normal / mantenimiento</small></div></div>
+  <div class="card"><h2>Cuotas ${temp}</h2><p class="aviso" style="margin-top:0">Pulsa una casilla para marcarla como pagada (✓) o pendiente (✗). N = cuota normal, M = mantenimiento. Importes y meses en Ajustes › Socios y cuotas.</p>
+  ${so.length ? zoomUI(`<table class="cuo" data-hoja="Cuotas ${temp}"><tr><th style="text-align:left">Socio/a</th>${ms.map(ym => `<th>${nomMes(ym)}<br><small class="aviso">${c.meses[ym.slice(5, 7)] === 'mant' ? 'M' : c.meses[ym.slice(5, 7)] === 'normal' ? 'N' : '—'}</small></th>`).join('')}<th class="n">Debe</th></tr>
+  ${so.map(p => { let debe = 0; return `<tr><td style="text-align:left;white-space:nowrap"><b>${esc(p.n)}</b></td>${ms.map(ym => { if (!debeMes(p, ym) || !impMes(temp, ym)) return '<td><button class="na" disabled>—</button></td>'; const x = pago(p, ym); if (!x?.p && ym <= HOY.slice(0, 7)) debe += impMes(temp, ym); return `<td data-v="${x?.p ? 'Pagada' : 'Pendiente'}"><button class="${x?.p ? 'si' : 'no'}" data-c="${p.id}|${ym}" ${ro ? 'disabled' : ''} aria-label="${esc(p.n)} ${nomMes(ym)}">${x?.p ? '✓' : '✗'}</button></td>` }).join('')}${tdn(debe)}</tr>` }).join('')}
+  <tr class="tot"><td style="text-align:left">Cobrado</td>${col.map(v => `<td class="n" data-t="n" data-v="${v}">${v ? Math.round(v) : ''}</td>`).join('')}<td></td></tr></table>`, botonesExp()) : '<p class="aviso">No hay socios. Dalos de alta en Ajustes › Socios y cuotas (marcando «Paga cuota»).</p>'}</div>
+  ${so.length && !ro ? `<div class="card"><h2>Pasar a Gestión</h2><p class="aviso" style="margin-top:0">Crea el ingreso «Cuotas socios y deportistas» del mes con lo cobrado, para que cuente en los balances y se concilie con la remesa del banco.</p><div class="g2"><div><select id="mIng">${ms.filter(ym => ym <= HOY.slice(0, 7)).map(ym => opt(ym, `${nomMes(ym)} ${ym.slice(0, 4)} · ${eur(col[ms.indexOf(ym)])}${C.ing[ym] ? ' · ya creado' : ''}`)).join('')}</select></div><div><button class="btn" id="bIng">Crear / actualizar ingreso</button></div></div></div>` : ''}`);
+  if (so.length) { initZoom('cuo'); enlazarExp('Cuotas ' + temp, true) }
+  document.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { const [pid, ym] = b.dataset.c.split('|'); const P = C.pagos[pid] ??= {}; if (P[ym]?.p) delete P[ym]; else P[ym] = { p: true, imp: impMes(temp, ym), f: HOY, por: usuario.nombre }; guardarCuo(temp); VISTAS.cuadricula() });
+  if ($('bIng')) $('bIng').onclick = async () => {
+    const ym = $('mIng').value; const tot = r2(so.reduce((s, p) => s + (C.pagos[p.id]?.[ym]?.p ? C.pagos[p.id][ym].imp : 0), 0)); if (!tot) return toast('Ese mes no hay cuotas cobradas');
+    const f = HOY.slice(0, 7) === ym ? HOY : ym + '-' + String(new Date(+ym.slice(0, 4), +ym.slice(5, 7), 0).getDate()).padStart(2, '0');
+    const prev = REG.find(r => r.id === C.ing[ym]);
+    const o = { ...(prev || { id: nid(), estado: 'pendiente', por: { uid: usuario.uid, nombre: usuario.nombre }, en: new Date().toISOString() }), mov: 'ingreso', act: 'sinevento-' + temp, just: 'Recibo', conc: 'Cuotas socios y deportistas', tipo: `Cuotas ${nomMes(ym)} ${ym.slice(0, 4)}`, num: '', f, fp: f, prov: 'Socios del club', marca: '', cif: '', base: tot, ivaC: 0, moneda: 'EUR', total: tot, medio: '', u4: '', nombreTit: 'Club', personal: false, notas: 'Generado desde Cuotas' };
+    try { await guardar('registros', o); if (!prev) REG.push(o); else Object.assign(prev, o); C.ing[ym] = o.id; await guardar('cuotas', { id: temp, ...C }); toast('Ingreso de cuotas guardado en Gestión'); VISTAS.cuadricula() } catch (e) { fallo(e) }
+  };
+};
+VISTAS.pendientes = function () {
+  const ms = MESES_T(temp).filter(ym => ym <= HOY.slice(0, 7)), C = cuoT(temp);
+  const l = sociosT(temp).map(p => { const meses = ms.filter(ym => debeMes(p, ym) && impMes(temp, ym) && !C.pagos[p.id]?.[ym]?.p); return { p, meses, debe: meses.reduce((s, ym) => s + impMes(temp, ym), 0) } }).filter(x => x.debe > 0).sort((a, b) => b.debe - a.debe);
+  V(`<div class="card"><h2>Cuotas pendientes ${temp}</h2><p class="aviso" style="margin-top:0">Meses vencidos hasta ${nomMes(HOY.slice(0, 7))} sin pagar.</p>
+  ${l.length ? zoomUI(`<div class="rep">${cab('Cuotas pendientes', 'Temporada ' + temp + ' · a ' + fF(HOY))}<table data-hoja="Pendientes"><tr><th>Socio/a</th><th>Meses pendientes</th><th class="n">Debe</th></tr>${l.map(x => `<tr><td>${esc(x.p.n)}</td><td>${x.meses.map(nomMes).join(', ')}</td>${tdn(x.debe)}</tr>`).join('')}<tr class="tot"><td>Total</td><td></td>${tdn(l.reduce((s, x) => s + x.debe, 0))}</tr></table></div>`, botonesExp()) : '<p class="aviso">¡Nadie debe cuotas! ✓</p>'}</div>`);
+  if (l.length) { initZoom('cuop'); enlazarExp('Cuotas pendientes ' + temp, false) }
+};
+
+// ============================================================
+//  AJUSTES
+// ============================================================
+VISTAS.usuarios = async function () {
+  if (!DEMO) { try { USR = await lista('usuarios') } catch { } }
+  const adm = esAdmin();
+  V(`<div class="card"><h2>Usuarios y roles</h2><p class="aviso" style="margin-top:0"><b>Usuario</b>: solo la parte pública · <b>Miembro</b>: entra en Gestión, Memorias, Cuotas y Ajustes (solo lectura) · <b>Administrador</b>: además cambia los ajustes y da o quita el rol de miembro. Solo la cuenta del club (${esc(CONFIG.adminPrincipal)}) nombra administradores.</p>
+  ${USR.sort((a, b) => (a.rol === 'admin' ? 0 : a.rol === 'miembro' ? 1 : 2) - (b.rol === 'admin' ? 0 : b.rol === 'miembro' ? 1 : 2) || (a.nombre || '').localeCompare(b.nombre || '', 'es')).map(u => { const princ = (u.email || '').toLowerCase() === CONFIG.adminPrincipal.toLowerCase(); const puede = adm && !princ && u.id !== usuario.uid && (esPrincipal() || u.rol !== 'admin');
+    return `<div class="item"><div class="l1"><span>${esc(u.nombre)}</span>${princ ? '<span class="chip ok">Administrador principal</span>' : `<select data-u="${u.id}" style="width:auto;padding:5px" ${puede ? '' : 'disabled'} aria-label="Rol">${['usuario', 'miembro', ...(esPrincipal() || u.rol === 'admin' ? ['admin'] : [])].map(r => opt(r, NOMROL[r], r === (u.rol || 'usuario'))).join('')}</select>`}</div><div class="l2">${esc(u.email)}${u.id === usuario.uid ? ' · tú' : ''}${esPrincipal() && !princ ? ` · <a href="#" data-du="${u.id}" style="color:var(--rojo)">Eliminar</a>` : ''}</div></div>` }).join('') || '<p class="aviso">Sin usuarios.</p>'}</div>`);
+  document.querySelectorAll('[data-du]').forEach(x => x.onclick = async e => { e.preventDefault(); const u = USR.find(y => y.id === x.dataset.du); if (!await confirmar(`¿Eliminar el perfil de ${esc(u.nombre)}? Perderá su rol; si vuelve a entrar, quedará como Usuario.`, 'Eliminar', 'Cancelar', 'rojo')) return; if (!await confirmar('Segunda confirmación.', 'Eliminar', 'Cancelar', 'rojo')) return; try { await borrar('usuarios', u.id); VISTAS.usuarios() } catch (er) { fallo(er) } });
+  document.querySelectorAll('select[data-u]').forEach(s => s.onchange = async () => { const u = USR.find(x => x.id === s.dataset.u); try { await fb.updateDoc(fb.doc(fb.db, 'usuarios', u.id), { rol: s.value }); u.rol = s.value; G('historial', { id: nid(), f: new Date().toISOString(), por: usuario.nombre, que: `Rol de ${u.nombre}: ${NOMROL[s.value]}` }); toast('Rol actualizado') } catch (e) { fallo(e); VISTAS.usuarios() } });
+};
+VISTAS.club = function () {
+  const adm = esAdmin(); const f = [['nombre', 'Nombre'], ['cif', 'CIF'], ['dir', 'Dirección'], ['cp', 'Código postal y ciudad'], ['tel', 'Teléfono'], ['email', 'Correo electrónico']];
+  V(`<div class="card"><h2>Datos del club ${adm ? '' : '<span class="chip mal">Solo lectura</span>'}</h2><p class="aviso" style="margin-top:0">Salen en la cabecera de las memorias e informes. El logo es el archivo logo.png de GitHub.</p>
+  <div class="g2">${f.map(([k, t]) => `<div><label for="club_${k}">${t}</label><input id="club_${k}" value="${esc(CLUB[k])}" ${adm ? '' : 'disabled'}></div>`).join('')}</div>${adm ? '<div class="botones"><button class="btn" id="bClub">Guardar</button></div>' : ''}</div>`);
+  if ($('bClub')) $('bClub').onclick = async () => { f.forEach(([k]) => CLUB[k] = $('club_' + k).value.trim()); await guardarCfg('Datos del club'); toast('Datos del club guardados') };
+};
+let socEd = null, tCfgCuo = TACT;
+VISTAS.socios = function () {
+  const adm = esAdmin(), dis = adm ? '' : 'disabled', p = socEd || {}; const c = cfgCuota(tCfgCuo); const ms = MESES_T(tCfgCuo);
+  V(`<div class="card"><h2>Cuotas ${adm ? '' : '<span class="chip mal">Solo lectura</span>'}</h2>
+  <label for="tcc">Temporada</label><select id="tcc" style="width:auto">${tempsLista().map(t => opt(t, t, t === tCfgCuo)).join('')}</select>
+  <div class="g2"><div><label for="cuN">Cuota normal (€/mes)</label><input id="cuN" type="number" step="0.01" value="${c.normal}" ${dis}></div><div><label for="cuM">Cuota de mantenimiento (€/mes)</label><input id="cuM" type="number" step="0.01" value="${c.mant}" ${dis}></div></div>
+  <label>Tipo de cuota de cada mes</label><div class="g3">${ms.map(ym => { const m = ym.slice(5, 7); return `<div><label style="margin:4px 0">${nomMes(ym)}</label><select data-mc="${m}" ${dis}>${[['normal', 'Normal'], ['mant', 'Mantenimiento'], ['no', 'No se cobra']].map(([v, t]) => opt(v, t, c.meses[m] === v)).join('')}</select></div>` }).join('')}</div>
+  <p class="aviso">Si cambias el importe, los meses ya marcados como pagados conservan lo que se cobró.</p>${adm ? '<div class="botones"><button class="btn" id="bCuo">Guardar cuotas</button></div>' : ''}</div>
+  <div class="card"><h2>${p.id ? 'Editar persona' : 'Nueva persona'}</h2>${adm ? `<label for="sN">Nombre y apellidos</label><input id="sN" value="${esc(p.n)}">
+  <div class="g3"><div><label for="sS">Sexo</label><select id="sS">${opt('F', 'Femenino', p.sx === 'F')}${opt('M', 'Masculino', p.sx === 'M')}</select></div><div><label for="sF">Función</label><select id="sF">${['Jugador/a', 'Técnico/a', 'Delegado/a'].map(x => opt(x, x, x === p.fun)).join('')}</select></div><div><label for="sL">Licencia</label><select id="sL">${opt('1', 'Sí', p.lic !== false)}${opt('0', 'No', p.lic === false)}</select></div>
+  <div><label for="sA">Alta</label><input id="sA" type="date" value="${p.alta || ''}"></div><div><label for="sB">Baja</label><input id="sB" type="date" value="${p.baja || ''}"></div><div><label for="sE">Correo</label><input id="sE" type="email" value="${esc(p.email)}"></div></div>
+  <div class="chk" style="margin-top:10px"><label><input type="checkbox" id="sSo" ${p.socio !== false ? 'checked' : ''}>Paga cuota (socio/a)</label><label><input type="checkbox" id="sJu" ${p.juega !== false ? 'checked' : ''}>Juega (sale en las memorias)</label><label><input type="checkbox" id="sTe" ${!p.id || (p.temps || []).includes(TACT) ? 'checked' : ''}>En la plantilla ${TACT}</label></div>
+  <div class="botones">${p.id ? '<button class="btn rojo" id="bSDel">Borrar</button><button class="btn sec" id="bSCan">Cancelar</button>' : ''}<button class="btn" id="bSG">Guardar</button></div>` : '<p class="aviso">Solo los administradores dan de alta personas.</p>'}</div>
+  <div class="card"><h2>Integrantes del club (${PERS.length})</h2>${PERS.sort((a, b) => a.n.localeCompare(b.n, 'es')).map(x => `<div class="item ${adm ? 'click' : ''}" data-se="${x.id}"><div class="l1"><span>${esc(x.n)}</span><span>${x.socio !== false ? '<span class="chip inf">Socio/a</span>' : ''} ${x.baja ? '<span class="chip mal">Baja</span>' : ''}</span></div><div class="l2">${esc(x.fun)} · ${x.sx === 'F' ? 'Femenino' : 'Masculino'}${x.lic !== false ? ' · licencia' : ''}${x.juega === false ? ' · no juega' : ''}${x.alta ? ' · alta ' + fF(x.alta) : ''}${x.baja ? ' · baja ' + fF(x.baja) : ''}</div></div>`).join('') || '<p class="aviso">Sin personas.</p>'}</div>`);
+  $('tcc').onchange = () => { tCfgCuo = $('tcc').value; VISTAS.socios() };
+  if ($('bCuo')) $('bCuo').onclick = async () => { c.normal = +$('cuN').value || 0; c.mant = +$('cuM').value || 0; document.querySelectorAll('[data-mc]').forEach(s => c.meses[s.dataset.mc] = s.value); await guardarCfg(`Cuotas ${tCfgCuo}: normal ${c.normal} €, mantenimiento ${c.mant} €`); toast('Cuotas guardadas') };
+  document.querySelectorAll('.item.click[data-se]').forEach(x => x.onclick = () => { socEd = PERS.find(p => p.id === x.dataset.se); VISTAS.socios(); window.scrollTo(0, 0) });
+  if ($('bSCan')) $('bSCan').onclick = () => { socEd = null; VISTAS.socios() };
+  if ($('bSDel')) $('bSDel').onclick = async () => { const usado = ACT.some(a => [...(a.mem?.equipos || []).flatMap(e => e.jug), ...(a.mem?.asis || []), ...(a.mem?.staff || [])].includes(p.id)); if (!await confirmar(`¿Borrar a ${esc(p.n)}?`, 'Borrar', 'Cancelar', 'rojo')) return; if (!await confirmar(usado ? 'Esta persona aparece en memorias de actividades y dejará de salir en ellas. Si solo ha dejado el club, mejor ponle fecha de baja. ¿Borrar igualmente?' : 'Segunda confirmación: se borrará también su historial de cuotas.', 'Borrar definitivamente', 'Cancelar', 'rojo')) return; await borrar('personas', p.id).catch(fallo); PERS.splice(PERS.indexOf(p), 1); socEd = null; VISTAS.socios() };
+  if ($('bSG')) $('bSG').onclick = async () => { const n = $('sN').value.trim(); if (!n) return toast('Escribe el nombre'); let temps = p.temps || []; temps = $('sTe').checked ? [...new Set([...temps, TACT])] : temps.filter(t => t !== TACT);
+    const o = { ...(p.id ? p : { id: nid() }), n, sx: $('sS').value, fun: $('sF').value, lic: $('sL').value === '1', alta: $('sA').value, baja: $('sB').value, email: $('sE').value.trim(), socio: $('sSo').checked, juega: $('sJu').checked, temps };
+    try { await guardar('personas', o); const k = PERS.findIndex(x => x.id === o.id); if (k >= 0) PERS[k] = o; else PERS.push(o); toast('Guardado'); socEd = null; VISTAS.socios() } catch (e) { fallo(e) } };
+};
+VISTAS.cgestion = async function () {
+  const adm = esAdmin();
+  const listaCfg = (k, arr) => `<div class="lista-cfg">${arr.map((v, i) => `<span>${esc(typeof v === 'object' ? v.n : v)}${typeof v === 'object' && !v.activo ? ' (desactivado)' : ''}${adm ? `<button data-k="${k}" data-i="${i}" aria-label="Quitar">✕</button>` : ''}</span>`).join('')}${adm ? `<span><input data-add="${k}" placeholder="Añadir y pulsar Intro" style="border:0;background:none;padding:4px;width:170px;font-size:14px" aria-label="Añadir"></span>` : ''}</div>`;
+  let hist = []; if (!DEMO) { try { hist = (await lista('historial')).sort((a, b) => b.f.localeCompare(a.f)).slice(0, 30) } catch { } }
+  V(`<div class="card"><h2>Tarjetas y cuentas guardadas</h2>${MED.map(m => `<div class="item"><div class="l1"><span>${esc(m.tipo)} ···${esc(m.u4)}</span><span>${esc(m.tit)} ${adm ? `<button class="btn sec peq" data-qm="${m.id}">Quitar</button>` : ''}</span></div></div>`).join('') || '<p class="aviso">Ninguna. Se añaden desde el formulario de registro.</p>'}<p class="aviso">Solo se guardan los 4 últimos dígitos.</p></div>
+  <div class="card"><h2>Configuración de Gestión ${adm ? '' : '<span class="chip mal">Solo lectura</span>'}</h2><p class="aviso" style="margin-top:0">Un concepto en uso no se borra: se desactiva (deja de salir en el formulario, pero los registros antiguos siguen igual).</p>
+  <h3>Conceptos de gasto</h3>${listaCfg('gasto', CFG.gasto)}<h3>Conceptos de ingreso</h3>${listaCfg('ingreso', CFG.ingreso)}<h3>Justificantes</h3>${listaCfg('justificantes', CFG.justificantes)}<h3>Categorías de actividad</h3>${listaCfg('categorias', CFG.categorias)}<h3>Monedas habituales</h3>${listaCfg('monedas', CFG.monedas)}
+  <h3>Correspondencia de los gastos con cada institución</h3><div class="scroll"><table><tr><th>Concepto</th><th>PMD</th><th>Kirolgi</th><th>Gobierno Vasco</th><th>Resumen detallado</th></tr>${CFG.gasto.map((c, i) => `<tr><td>${esc(c.n)}</td>${['pmd', 'kir', 'gv', 'res'].map(k => { const ops = k === 'pmd' ? PMD_G : k === 'kir' ? KIR_G.map(x => x[0]) : k === 'gv' ? GV_G : RES_C; return `<td><select data-map="g|${i}|${k}" ${adm ? '' : 'disabled'}>${ops.map(o => opt(o, o, o === c[k])).join('')}</select></td>` }).join('')}</tr>`).join('')}</table></div>
+  <h3>Correspondencia de los ingresos</h3><div class="scroll"><table><tr><th>Concepto</th><th>PMD</th><th>Kirolgi</th><th>Gobierno Vasco</th></tr>${CFG.ingreso.map((c, i) => `<tr><td>${esc(c.n)}</td>${['pmd', 'kir', 'gv'].map(k => { const ops = k === 'pmd' ? PMD_I : k === 'kir' ? KIR_I.map(x => x[0]) : ['Aportación de la entidad solicitante', 'Aportaciones de entes públicos', 'Aportaciones de entidades privadas', 'Otros ingresos']; return `<td><select data-map="i|${i}|${k}" ${adm ? '' : 'disabled'}>${ops.map(o => opt(o, o, o === c[k])).join('')}</select></td>` }).join('')}</tr>`).join('')}</table></div>
+  <h3>Conciliación</h3><div class="g2"><div><label for="cfD">Margen de días</label><input id="cfD" type="number" value="${CFG.conc.dias}" ${adm ? '' : 'disabled'}></div><div><label for="cfT">Tolerancia (€)</label><input id="cfT" type="number" step="0.01" value="${CFG.conc.tol}" ${adm ? '' : 'disabled'}></div></div>
+  <p class="aviso">Periodos: temporada del club 1 agosto – 31 julio · PMD 1 septiembre – 31 agosto · Gobierno Vasco año natural · cierre automático de temporadas anteriores a la anterior.</p></div>
+  <div class="card"><h2>Historial de cambios</h2>${hist.map(h => `<div class="item"><div class="l2">${new Date(h.f).toLocaleString('es-ES')} · ${esc(h.por)} · ${esc(h.que)}</div></div>`).join('') || '<p class="aviso">Sin cambios registrados.</p>'}</div>`);
+  if (!adm) return;
+  document.querySelectorAll('[data-qm]').forEach(b => b.onclick = async () => { if (!await confirmar('¿Quitar esta tarjeta/cuenta de la lista? Los registros ya hechos no cambian.', 'Quitar')) return; await borrar('mediosPago', b.dataset.qm).catch(fallo); MED = MED.filter(m => m.id !== b.dataset.qm); VISTAS.cgestion() });
+  document.querySelectorAll('select[data-map]').forEach(s => s.onchange = () => { const [t, i, k] = s.dataset.map.split('|'); const c = (t === 'g' ? CFG.gasto : CFG.ingreso)[+i]; c[k] = s.value; guardarCfg(`«${c.n}» → ${s.value} (${k.toUpperCase()})`); toast('Correspondencia guardada') });
+  document.querySelectorAll('button[data-k]').forEach(b => b.onclick = async () => { const a = CFG[b.dataset.k], v = a[+b.dataset.i]; if (typeof v === 'object') { if (REG.some(r => r.conc === v.n)) { v.activo = !v.activo; toast(v.activo ? 'Reactivado' : 'En uso: se desactiva, no se borra') } else a.splice(+b.dataset.i, 1); await guardarCfg(`Lista ${b.dataset.k}: ${v.n}`) } else { a.splice(+b.dataset.i, 1); await guardarCfg(`Quitado de ${b.dataset.k}: ${v}`) } VISTAS.cgestion() });
+  document.querySelectorAll('input[data-add]').forEach(x => x.onkeydown = async e => { if (e.key !== 'Enter' || !x.value.trim()) return; const k = x.dataset.add, v = x.value.trim(); if (k === 'gasto') CFG.gasto.push({ n: v, pmd: 'Otros gastos', kir: 'Otros gastos', gv: 'Otros gastos', res: 'Otros gastos', activo: true }); else if (k === 'ingreso') CFG.ingreso.push({ n: v, pmd: 'Otros ingresos', kir: 'Otros ingresos', gv: 'Otros ingresos', activo: true }); else { CFG[k].push(k === 'monedas' ? v.toUpperCase() : v); if (k !== 'monedas') CFG[k].sort((a, b) => a.localeCompare(b, 'es')) } await guardarCfg(`Añadido a ${k}: ${v}`); VISTAS.cgestion() });
+  ['cfD', 'cfT'].forEach(i => $(i).onchange = () => { CFG.conc.dias = +$('cfD').value || 10; CFG.conc.tol = +$('cfT').value || 0.02; guardarCfg('Parámetros de conciliación'); toast('Guardado') });
+};
+VISTAS.cmemorias = function () {
+  const adm = esAdmin(), C = CFG.mem, dis = adm ? '' : 'disabled';
+  const secs = (o, k) => `<div class="chk">${Object.keys(o).map(x => `<label><input type="checkbox" data-sec="${k}" value="${esc(x)}" ${o[x] ? 'checked' : ''} ${dis}>${esc(x)}</label>`).join('')}</div>`;
+  V(`<div class="card"><h2>Ajustes de memorias ${adm ? '' : '<span class="chip mal">Solo lectura</span>'}</h2>
+  <div class="g2"><div><label for="tD">Título memoria deportiva</label><input id="tD" value="${esc(C.titD)}" ${dis}></div><div><label for="tE">Título memoria económica</label><input id="tE" value="${esc(C.titE)}" ${dis}></div></div><p class="aviso">{periodo} se sustituye por la temporada o el año elegido.</p>
+  <h3>Secciones de la memoria deportiva</h3>${secs(C.secD, 'secD')}<h3>Secciones de la memoria económica</h3>${secs(C.secE, 'secE')}
+  <h3>Agradecimientos</h3>${C.agr.map((x, i) => `<div class="item" style="display:flex;justify-content:space-between;gap:8px"><span>${esc(x)}</span>${adm ? `<button class="btn sec peq" data-agr="${i}" aria-label="Quitar">✕</button>` : ''}</div>`).join('')}
+  ${adm ? '<div style="display:flex;gap:8px"><input id="nAgr" placeholder="Añadir entidad…"><button class="btn sec" id="bAgr">Añadir</button></div><div class="botones"><button class="btn" id="bCM">Guardar</button></div>' : ''}
+  <p class="aviso">Cada actividad necesita al menos 1 foto (máximo 4) para darse por completada.</p></div>`);
+  if (!adm) return;
+  document.querySelectorAll('[data-sec]').forEach(c => c.onchange = () => { C[c.dataset.sec][c.value] = c.checked });
+  document.querySelectorAll('[data-agr]').forEach(b => b.onclick = () => { C.agr.splice(+b.dataset.agr, 1); VISTAS.cmemorias() });
+  $('bAgr').onclick = () => { const v = $('nAgr').value.trim(); if (v) { C.agr.push(v); VISTAS.cmemorias() } };
+  $('bCM').onclick = async () => { C.titD = $('tD').value; C.titE = $('tE').value; await guardarCfg('Ajustes de memorias'); toast('Ajustes de memorias guardados') };
+};
+
+// ===== arranque =====
+iniciar().catch(e => { $('carga').textContent = 'No se pudo iniciar la app: ' + e.message });
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => { });
