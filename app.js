@@ -36,15 +36,25 @@ const PAISES = (() => { let dn; try { dn = new Intl.DisplayNames(['es'], { type:
 const selPais = (id, v) => `<select id="${id}">${PAISES.map(p => opt(p, p, p === (v || 'España'))).join('')}</select>`;
 const MODS = ['Masculino', 'Femenino', 'Dobles mixto', 'Mixto'];
 
+// ===== adelantos de jugadores =====
+const NI = 'No incluir', C_ADEL = 'Adelantos de jugadores', C_DEV = 'Devolución de adelantos';
+const esAdel = r => r.mov === 'ingreso' && r.conc === C_ADEL, esDev = r => r.mov === 'gasto' && r.conc === C_DEV;
+const situAdel = () => REG.filter(esAdel).map(a => { const dv = REG.filter(r => esDev(r) && r.dev?.adel === a.id).sort((x, y) => x.f.localeCompare(y.f)); const d = r2(dv.reduce((s, r) => s + r.total, 0)); return { a, dv, d, p: r2(a.total - d) } });
+function migrarAdel() {
+  const k = CFG.gasto.findIndex(c => c.n === 'Adelanto jugadores'); if (k >= 0) CFG.gasto.splice(k, 1);
+  if (!CFG.gasto.some(c => c.n === C_DEV)) { CFG.gasto.push({ n: C_DEV, pmd: NI, kir: NI, gv: NI, res: 'Adelanto jugadores', activo: true }); const o = CFG.gasto.findIndex(c => c.n === 'Otros gastos'); if (o >= 0) CFG.gasto.push(...CFG.gasto.splice(o, 1)); }
+  if (!CFG.ingreso.some(c => c.n === C_ADEL)) { const o = CFG.ingreso.findIndex(c => c.n === 'Otros ingresos'); CFG.ingreso.splice(o >= 0 ? o : CFG.ingreso.length, 0, { n: C_ADEL, pmd: NI, kir: NI, gv: NI, activo: true }) }
+}
+
 // ===== configuración por defecto =====
 const CFG_DEF = () => ({
   justificantes: ['Abono', 'Factura', 'Otros', 'Recibo', 'Ticket'],
   categorias: ['Competición', 'Concentración', 'Entrenamiento', 'Gestión del club', 'Torneo'],
   gasto: [
-    ['Adelanto jugadores', 'Otros gastos', 'Otros gastos', 'Otros gastos', 'Adelanto jugadores'],
     ['Alojamiento', 'Alojamiento', 'Alojamiento', 'Alojamiento', 'Alojamiento'],
     ['Alquiler instalación', 'Alquiler instalaciones', 'Alquiler instalaciones', 'Otros gastos', 'Alquiler instalaciones'],
     ['Desplazamiento', 'Desplazamiento', 'Desplazamiento', 'Desplazamiento', 'Desplazamiento'],
+    ['Devolución de adelantos', NI, NI, NI, 'Adelanto jugadores'],
     ['Devoluciones', 'Otros gastos', 'Otros gastos', 'Otros gastos', 'Otros gastos'],
     ['Equipaciones', 'Material deportivo', 'Material deportivo', 'Otros gastos', 'Material deportivo'],
     ['Fianzas', 'Fianzas', 'Fianzas', 'Otros gastos', 'Fianzas'],
@@ -62,6 +72,7 @@ const CFG_DEF = () => ({
     ['Subvención Gobierno Vasco', 'Subvención GV', 'Subvención Gobierno Vasco', 'Aportaciones de entes públicos'],
     ['RFEDH', 'RFEDH', 'RFEDH', 'Aportaciones de entes públicos'],
     ['Devoluciones de fianzas', 'Devoluciones fianzas', 'Otros ingresos', 'Otros ingresos'],
+    ['Adelantos de jugadores', NI, NI, NI],
     ['Otros ingresos', 'Otros ingresos', 'Otros ingresos', 'Otros ingresos']].map(([n, pmd, kir, gv]) => ({ n, pmd, kir, gv, activo: true })),
   monedas: ['EUR', 'CHF', 'CZK', 'DKK', 'SEK', 'USD', 'CAD'],
   conc: { dias: 10, tol: 0.02 },
@@ -117,6 +128,7 @@ async function cargarInterna() {
   const [cfg, a, r, m, u, p, pr, cu] = await Promise.all([leerDoc('config', 'app'), lista('actividades'), lista('registros'), lista('mediosPago'), lista('usuarios').catch(() => []), lista('personas'), lista('presupuestos'), lista('cuotas')]);
   if (cfg) { const d = CFG_DEF(); CFG = { ...d, ...cfg.cfg, mem: { ...d.mem, ...(cfg.cfg?.mem || {}) } }; CLUB = { ...CLUB_DEF(), ...cfg.club } }
   else if (esAdmin()) await guardarCfg();
+  migrarAdel();
   ACT = a; REG = r; MED = m; USR = u; PERS = p;
   PRES = {}; pr.forEach(d => Object.assign(PRES, d.acts || {}));
   CUO = {}; cu.forEach(d => CUO[d.id] = d.pagos || {});
@@ -259,12 +271,17 @@ function enlazarExp(nombre, horizontal, xls = true) { if ($('bPDF')) $('bPDF').o
 const cab = (t, sub) => `<div class="cab"><img src="${LOGO}" alt=""><div><b>${esc(t)}</b><span class="aviso">${esc(CLUB.nombre)} · ${esc(sub)}</span></div></div>`;
 
 // ===== Apps Script (IA y fotos a Drive) =====
-async function script(cuerpo) {
+async function script(cuerpo, seg = 0) {
   if (DEMO || !CONFIG.scriptUrl) throw new Error('Apps Script no configurado');
   const idToken = await fb.auth.currentUser.getIdToken();
-  const r = await fetch(CONFIG.scriptUrl, { method: 'POST', body: JSON.stringify({ ...cuerpo, idToken }) });
+  const ctl = new AbortController(), t = seg ? setTimeout(() => ctl.abort(), seg * 1000) : 0; let r;
+  try { r = await fetch(CONFIG.scriptUrl, { method: 'POST', body: JSON.stringify({ ...cuerpo, idToken }), signal: ctl.signal }) }
+  catch (e) { if (e.name === 'AbortError') throw new Error(`la IA no ha respondido en ${seg} segundos. Vuelve a intentarlo dentro de un rato o rellena los datos a mano`); throw e }
+  finally { clearTimeout(t) }
   const j = await r.json(); if (!j.ok) throw new Error(j.error || 'Error del script'); return j;
 }
+const aB64 = f => new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result.split(',')[1]); fr.onerror = rej; fr.readAsDataURL(f) });
+const esPDF = f => f && (f.type === 'application/pdf' || /\.pdf$/i.test(f.name || ''));
 function comprimir(file, max = 1600, q = .82) { return new Promise((res, rej) => { const img = new Image(); img.onload = () => { const k = Math.min(1, max / Math.max(img.width, img.height)); const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); res(c.toDataURL('image/jpeg', q)) }; img.onerror = rej; img.src = URL.createObjectURL(file) }) }
 
 // ============================================================
@@ -283,7 +300,7 @@ VISTAS.registros = function () {
   <div><label for="fq">Buscar</label><input id="fq" value="${esc(fQ)}" placeholder="Proveedor, CIF, nº…"></div></div></div>
   ${l.map(r => `<div class="item click" data-id="${r.id}"><div class="l1"><span>${esc(r.marca || r.prov)}</span><span class="imp" style="color:${r.mov === 'ingreso' ? 'var(--verde)' : 'inherit'}">${r.mov === 'ingreso' ? '+' : '−'}${eur(r.total, r.moneda)}</span></div>
   <div class="l2">${fF(r.f)} · ${esc(r.conc)}${r.tipo ? ' (' + esc(r.tipo) + ')' : ''} · ${esc(actN(r.act))}</div>
-  <div class="l2">${r.mov === 'ingreso' ? '<span class="chip inf">Ingreso</span> ' : ''}${chipEstado(r)} ${r.adelanto ? (r.adelanto.devuelto >= r.total ? '<span class="chip ok">Adelanto devuelto</span>' : '<span class="chip mal">Adelanto pendiente</span>') : ''} ${r.u4 ? '···' + esc(r.u4) + ' ' + esc(r.nombreTit) : ''}${r.fotoUrl ? ' · 📷' : ''}</div></div>`).join('') || '<p class="aviso">No hay registros con esos filtros.</p>'}`);
+  <div class="l2">${r.mov === 'ingreso' ? '<span class="chip inf">Ingreso</span> ' : ''}${chipEstado(r)} ${esAdel(r) ? (situAdel().find(x => x.a.id === r.id)?.p > 0 ? `<span class="chip mal">Adelanto de ${esc(r.persona)} pendiente</span>` : `<span class="chip ok">Adelanto de ${esc(r.persona)} devuelto</span>`) : esDev(r) ? `<span class="chip inf">Devolución a ${esc(r.persona)}</span>` : ''} ${r.u4 ? '···' + esc(r.u4) + ' ' + esc(r.nombreTit) : ''}${r.fotoUrl ? (r.esPdf ? ' · 📄' : ' · 📷') : ''}</div></div>`).join('') || '<p class="aviso">No hay registros con esos filtros.</p>'}`);
   $('fa').onchange = e => { fAct = e.target.value; VISTAS.registros() }; $('fe').onchange = e => { fEst = e.target.value; VISTAS.registros() }; $('ft').onchange = e => { fTipo = e.target.value; VISTAS.registros() };
   $('fq').oninput = e => { fQ = e.target.value; clearTimeout(window._q); window._q = setTimeout(() => { VISTAS.registros(); const q = $('fq'); q.focus(); q.setSelectionRange(q.value.length, q.value.length) }, 400) };
   document.querySelectorAll('.item[data-id]').forEach(x => x.onclick = () => { editando = REG.find(r => r.id === x.dataset.id); vista = 'nuevo'; pintar() });
@@ -299,14 +316,14 @@ VISTAS.nuevo = function () {
   fotoArchivo = null;
   V(`<div class="card"><h2>${r.id ? 'Editar registro' : 'Nuevo registro'}</h2>
   <div class="seg" id="segMov"><button data-m="gasto" class="${!ing ? 'on' : ''}">Gasto</button><button data-m="ingreso" class="${ing ? 'on' : ''}">Ingreso</button></div>
-  <h3>Foto del justificante</h3>
-  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><label class="btn sec peq" style="margin:0;color:var(--azt)">Hacer / elegir foto<input type="file" id="iFoto" accept="image/*" capture="environment" class="oculto"></label><button class="btn peq" id="bIA" disabled>Leer con IA</button>
-  ${r.fotoMini ? `<img src="${r.fotoMini}" alt="" style="height:60px;border-radius:6px">` : ''}<img id="prevFoto" class="oculto" alt="" style="height:60px;border-radius:6px"></div>
-  <p class="aviso">La IA rellena los datos del ticket: revísalos antes de guardar.${r.fotoUrl ? ` <a href="${esc(r.fotoUrl)}" target="_blank" rel="noopener">Ver foto guardada</a>` : ''}</p>
+  <h3>Foto o PDF del justificante</h3>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><label class="btn sec peq" style="margin:0;color:var(--azt)">📷 Hacer foto<input type="file" id="iFoto" accept="image/*" capture="environment" class="oculto"></label><label class="btn sec peq" style="margin:0;color:var(--azt)">📁 Subir foto o PDF<input type="file" id="iArch" accept="image/*,application/pdf,.pdf" class="oculto"></label><button class="btn peq" id="bIA" disabled>Leer con IA</button>
+  ${r.fotoMini ? `<img src="${r.fotoMini}" alt="" style="height:60px;border-radius:6px">` : r.esPdf ? '<span class="chip inf">📄 PDF</span>' : ''}<img id="prevFoto" class="oculto" alt="" style="height:60px;border-radius:6px"><span id="prevPdf" class="chip inf oculto"></span></div>
+  <p class="aviso">La IA rellena los datos del justificante (foto o PDF): revísalos antes de guardar.${r.fotoUrl ? ` <a href="${esc(r.fotoUrl)}" target="_blank" rel="noopener">Ver ${r.esPdf ? 'PDF guardado' : 'foto guardada'}</a>` : ''}</p>
   <label for="cAct"><i>1</i>Actividad</label><select id="cAct">${opt('', '— Selecciona —')}${actsT().map(a => opt(a.id, a.nombre + (a.lugar && a.lugar !== '—' ? ' · ' + a.lugar : ''), a.id === r.act)).join('')}</select>
   <div class="g2"><div><label for="cJust"><i>2</i>Justificante</label><select id="cJust">${CFG.justificantes.map(j => opt(j, j, j === r.just)).join('')}</select></div>
   <div><label for="cConc"><i>3</i>Concepto</label><select id="cConc">${conceptos.map(c => opt(c, c, c === r.conc)).join('')}</select></div></div>
-  <div id="cajaAdel" class="oculto"><label for="cAdel">Jugador/a que recibe el adelanto</label><select id="cAdel">${opt('', '— Selecciona —')}${PERS.map(p => opt(p.n, p.n, p.n === r.adelanto?.persona)).join('')}</select></div>
+  <div id="cajaAdel" class="oculto"><div class="g2"><div><label for="cAdel">Jugador/a</label><select id="cAdel">${opt('', '— Selecciona —')}${[...PERS].sort((a, b) => a.n.localeCompare(b.n, 'es')).map(p => opt(p.n, p.n, p.n === r.persona)).join('')}</select></div><div id="cajaDevA"><label for="cDevA">Adelanto que se devuelve</label><select id="cDevA"></select></div></div><p class="aviso" id="avAdel"></p></div>
   <div class="g2"><div><label for="cTipo"><i>4</i>Tipo</label><input id="cTipo" value="${esc(r.tipo)}" placeholder="Gasolina, peaje, hotel, cena…"></div>
   <div><label for="cNum"><i>5</i>Nº factura / ticket / recibo</label><input id="cNum" value="${esc(r.num)}"></div></div>
   <label for="cF"><i>6</i>Fecha factura</label><input id="cF" type="date" value="${r.f}">
@@ -328,20 +345,30 @@ VISTAS.nuevo = function () {
     const b = parseFloat($('cBase').value), iv = parseFloat($('cIva').value) || 0; $('cTot').value = isNaN(b) ? '' : eur(r2(b + iv), $('cMon').value);
     const v = $('cMed').value, m = medio(v); $('nuevoMed').classList.toggle('oculto', v !== 'nuevo');
     $('cNom').value = m ? m.tit : v === 'nuevo' ? titDe({ titular: $('mT').value, persona: $('mP').value.trim() || '…' }) : (r.nombreTit || '');
-    $('cajaAdel').classList.toggle('oculto', $('cConc').value !== 'Adelanto jugadores');
+    const cc = $('cConc').value, adl = cc === C_ADEL, dvl = cc === C_DEV;
+    $('cajaAdel').classList.toggle('oculto', !(adl || dvl)); $('cajaDevA').classList.toggle('oculto', !dvl);
+    $('avAdel').textContent = adl ? 'Dinero que el jugador/a adelanta al club. Cuenta como ingreso en las cuentas internas, pero no entra en los balances del PMD, Gobierno Vasco ni Kirolgi.' : dvl ? 'Devolución al jugador/a de su adelanto. Cuenta como gasto en las cuentas internas, pero no entra en los balances del PMD, Gobierno Vasco ni Kirolgi.' : '';
+    if (dvl) { const per = $('cAdel').value, prev = $('cDevA').value || r.dev?.adel || ''; const L = situAdel().filter(x => x.a.persona === per && (x.p > 0 || x.a.id === r.dev?.adel)); $('cDevA').innerHTML = opt('', !per ? '— Elige antes el jugador/a —' : L.length ? '— Selecciona —' : 'No tiene adelantos pendientes') + L.map(x => opt(x.a.id, `${fF(x.a.f)} · ${eur(x.a.total)} · pendiente ${eur(x.a.id === r.dev?.adel ? r2(x.p + (r.total || 0)) : x.p)}`, x.a.id === prev)).join('') }
   };
-  ['cBase', 'cIva', 'cMon', 'cMed', 'mT', 'mP', 'cConc'].forEach(i => { $(i).oninput = calc; $(i).onchange = calc }); calc();
+  ['cBase', 'cIva', 'cMon', 'cMed', 'mT', 'mP', 'cConc', 'cAdel'].forEach(i => { $(i).oninput = calc; $(i).onchange = calc }); calc();
   $('mTipo').onchange = () => { if ($('mTipo').value === 'Cuenta corriente') $('mT').value = 'club'; calc() };
   let fpTocada = r.fp && r.fp !== r.f;
   $('cF').onchange = () => { if (!fpTocada) $('cFp').value = $('cF').value }; $('cFp').onchange = () => { fpTocada = $('cFp').value !== $('cF').value };
   $('segMov').querySelectorAll('button').forEach(b => b.onclick = () => { editando = { ...(editando || {}), mov: b.dataset.m, f: $('cF').value, fp: $('cFp').value, act: $('cAct').value, conc: b.dataset.m === 'ingreso' ? CFG.ingreso[0].n : 'Desplazamiento', moneda: 'EUR', just: $('cJust').value }; VISTAS.nuevo() });
+  $('cAdel').addEventListener('change', () => { if ($('cAdel').value && (!$('cProv').value.trim() || PERS.some(p => p.n === $('cProv').value))) $('cProv').value = $('cAdel').value });
   const iaOk = !DEMO && !!CONFIG.scriptUrl;
-  $('iFoto').onchange = e => { fotoArchivo = e.target.files[0] || null; if (fotoArchivo) { $('prevFoto').src = URL.createObjectURL(fotoArchivo); $('prevFoto').classList.remove('oculto') } $('bIA').disabled = !(iaOk && fotoArchivo) };
+  const elegido = e => {
+    fotoArchivo = e.target.files[0] || null; $('prevFoto').classList.add('oculto'); $('prevPdf').classList.add('oculto');
+    if (fotoArchivo && esPDF(fotoArchivo) && fotoArchivo.size > 15e6) { fotoArchivo = null; toast('PDF demasiado grande (máx. 15 MB)') }
+    if (fotoArchivo) { if (esPDF(fotoArchivo)) { $('prevPdf').textContent = '📄 ' + fotoArchivo.name; $('prevPdf').classList.remove('oculto') } else { $('prevFoto').src = URL.createObjectURL(fotoArchivo); $('prevFoto').classList.remove('oculto') } }
+    $('bIA').disabled = !(iaOk && fotoArchivo);
+  };
+  $('iFoto').onchange = elegido; $('iArch').onchange = elegido;
   $('bIA').onclick = async () => {
     $('bIA').disabled = true; $('bIA').textContent = 'Leyendo…';
     try {
-      const data = (await comprimir(fotoArchivo)).split(',')[1];
-      const { datos: d } = await script({ accion: 'leerRecibo', imagen: data, mime: 'image/jpeg' });
+      const pdf = esPDF(fotoArchivo), data = pdf ? await aB64(fotoArchivo) : (await comprimir(fotoArchivo)).split(',')[1];
+      const { datos: d } = await script({ accion: 'leerRecibo', imagen: data, mime: pdf ? 'application/pdf' : 'image/jpeg' }, 90);
       const poner = (id, v) => { if (v !== undefined && v !== null && v !== '') { $(id).value = v; $(id).style.background = 'light-dark(#fff6c2,#4a4210)'; setTimeout(() => { if ($(id)) $(id).style.background = '' }, 1700) } };
       poner('cF', d.fecha); if (d.fecha) $('cFp').value = d.fecha;
       poner('cProv', d.proveedor); poner('cMarca', d.nombreComercial); poner('cCif', d.cif); poner('cNum', d.numero); poner('cTipo', d.tipo);
@@ -354,15 +381,18 @@ VISTAS.nuevo = function () {
     $('bIA').textContent = 'Leer con IA'; $('bIA').disabled = false;
   };
   $('bLimp').onclick = () => { if (r.id) vista = 'registros'; editando = null; pintar() };
-  if ($('bDel')) $('bDel').onclick = async () => { if (!await confirmar('¿Borrar este registro? No se puede deshacer.', 'Borrar', 'Cancelar', 'rojo')) return; if (r.estado === 'conciliado' && !await confirmar(`Este registro ya está conciliado con el movimiento del banco del ${fF(r.cbanco?.fecha)} «${esc(r.cbanco?.concepto)}». Si lo borras, ese movimiento quedará sin justificante. ¿Borrar igualmente?`, 'Sí, borrar', 'Cancelar', 'rojo')) return; try { await borrar('registros', r.id); REG.splice(REG.indexOf(r), 1); toast('Registro borrado'); editando = null; vista = 'registros'; pintar() } catch (e) { fallo(e) } };
+  if ($('bDel')) $('bDel').onclick = async () => { if (!await confirmar('¿Borrar este registro? No se puede deshacer.', 'Borrar', 'Cancelar', 'rojo')) return; const nDv = esAdel(r) ? REG.filter(x => esDev(x) && x.dev?.adel === r.id).length : 0; if (nDv && !await confirmar(`Este adelanto tiene ${nDv} devolución(es) anotadas, que quedarán sin adelanto vinculado. ¿Borrar igualmente?`, 'Sí, borrar', 'Cancelar', 'rojo')) return; if (r.estado === 'conciliado' && !await confirmar(`Este registro ya está conciliado con el movimiento del banco del ${fF(r.cbanco?.fecha)} «${esc(r.cbanco?.concepto)}». Si lo borras, ese movimiento quedará sin justificante. ¿Borrar igualmente?`, 'Sí, borrar', 'Cancelar', 'rojo')) return; try { await borrar('registros', r.id); REG.splice(REG.indexOf(r), 1); toast('Registro borrado'); editando = null; vista = 'registros'; pintar() } catch (e) { fallo(e) } };
   if ($('bDesc')) $('bDesc').onclick = async () => { r.estado = 'pendiente'; delete r.cbanco; await G('registros', r); toast('Marcado sin conciliar'); VISTAS.nuevo() };
   $('bSave').onclick = async () => {
     if (!$('cAct').value) return toast('Elige la actividad'); if (!$('cF').value) return toast('Falta la fecha de factura');
-    if (!$('cProv').value.trim() && !$('cMarca').value.trim()) return toast('Falta el proveedor');
+    const cc = $('cConc').value, esA = cc === C_ADEL, esD = cc === C_DEV;
+    if ((esA || esD) && !$('cAdel').value) return toast('Elige el jugador/a');
+    if (esD && !$('cDevA').value) return toast('Elige qué adelanto se devuelve');
+    if (!$('cProv').value.trim() && !$('cMarca').value.trim()) { if (esA || esD) $('cProv').value = $('cAdel').value; else return toast('Falta el proveedor') }
     const b = parseFloat($('cBase').value); if (isNaN(b)) return toast('Falta la base imponible');
     if (!abierta(tempDe($('cF').value))) return toast('Esa fecha es de una temporada cerrada');
     if (ACT.find(a => a.id === $('cAct').value) && tempDe(ACT.find(a => a.id === $('cAct').value).ini) !== tempDe($('cF').value)) { if (!await confirmar('La fecha de la factura es de otra temporada distinta a la de la actividad. ¿Guardar igualmente?')) return }
-    if ($('cConc').value === 'Adelanto jugadores' && !$('cAdel').value) return toast('Elige el jugador/a del adelanto');
+    if (esD) { const x = situAdel().find(x => x.a.id === $('cDevA').value); const disp = x ? r2(x.p + (r.dev?.adel === x.a.id ? r.total : 0)) : 0; const t = r2(b + (parseFloat($('cIva').value) || 0)); if (t > disp + .005 && !await confirmar(`La devolución (${eur(t)}) supera lo pendiente de ese adelanto (${eur(disp)}). ¿Guardar igualmente?`)) return }
     let mid = $('cMed').value, u4 = '', tit = '', personal = false;
     if (mid === 'nuevo') {
       const u = $('mU').value.trim(); if (!/^\d{4}$/.test(u)) return toast('Escribe los 4 últimos dígitos');
@@ -374,13 +404,14 @@ VISTAS.nuevo = function () {
     } else if (mid) { const m = medio(mid); u4 = m.u4; tit = m.tit; personal = m.titular === 'persona' } else if (r.id) { u4 = r.u4 || ''; tit = r.nombreTit || ''; personal = !!r.personal }
     const iv = r2(parseFloat($('cIva').value) || 0);
     const o = { ...(r.id ? r : {}), id: r.id || nid(), mov: r.mov, act: $('cAct').value, just: $('cJust').value, conc: $('cConc').value, tipo: $('cTipo').value.trim(), num: $('cNum').value.trim(), f: $('cF').value, fp: $('cFp').value || $('cF').value, prov: $('cProv').value.trim(), marca: $('cMarca').value.trim(), cif: $('cCif').value.trim().toUpperCase(), base: r2(b), ivaC: iv, moneda: $('cMon').value, total: r2(b + iv), medio: mid, u4, nombreTit: tit, personal, notas: $('cNotas').value.trim() };
-    if (o.conc === 'Adelanto jugadores') o.adelanto = { persona: $('cAdel').value, devuelto: r.adelanto?.devuelto || 0, fdev: r.adelanto?.fdev || '' }; else delete o.adelanto;
+    if (esA || esD) o.persona = $('cAdel').value; else delete o.persona; if (esD) o.dev = { adel: $('cDevA').value }; else delete o.dev; delete o.adelanto;
     if (!r.id) { o.estado = 'pendiente'; o.por = { uid: usuario.uid, nombre: usuario.nombre }; o.en = new Date().toISOString() } else { o.mod = { nombre: usuario.nombre, en: new Date().toISOString() } }
     $('bSave').disabled = true;
     try {
       if (fotoArchivo) {
-        try { const data = (await comprimir(fotoArchivo)).split(',')[1]; const f = await script({ accion: 'guardarFoto', carpeta: 'Recibos', imagen: data, mime: 'image/jpeg', nombre: `${o.f}_${(o.marca || o.prov).replace(/[^\w\- ]+/g, '').slice(0, 40)}_${o.total}${o.moneda}.jpg` }); o.fotoUrl = f.fotoUrl; o.fotoId = f.fotoId } catch (e) { toast('La foto no se subió a Drive: ' + e.message) }
-        o.fotoMini = await comprimir(fotoArchivo, 240, .6).catch(() => '');
+        const pdf = esPDF(fotoArchivo);
+        try { const data = pdf ? await aB64(fotoArchivo) : (await comprimir(fotoArchivo)).split(',')[1]; const f = await script({ accion: 'guardarFoto', carpeta: 'Recibos', imagen: data, mime: pdf ? 'application/pdf' : 'image/jpeg', nombre: `${o.f}_${(o.marca || o.prov).replace(/[^\w\- ]+/g, '').slice(0, 40)}_${o.total}${o.moneda}.${pdf ? 'pdf' : 'jpg'}` }); o.fotoUrl = f.fotoUrl; o.fotoId = f.fotoId } catch (e) { toast((pdf ? 'El PDF' : 'La foto') + ' no se subió a Drive: ' + e.message) }
+        if (pdf) { o.esPdf = true; delete o.fotoMini } else { delete o.esPdf; o.fotoMini = await comprimir(fotoArchivo, 240, .6).catch(() => '') }
       }
       await guardar('registros', o);
       const k = REG.findIndex(x => x.id === o.id); if (k >= 0) REG[k] = o; else REG.push(o);
@@ -450,15 +481,36 @@ VISTAS.presupuestos = function () {
 
 // ----- adelantos -----
 VISTAS.adelantos = function () {
-  const ad = REG.filter(r => r.adelanto).sort((a, b) => b.f.localeCompare(a.f)); const pend = ad.filter(r => r.adelanto.devuelto < r.total);
-  V(`<div class="kpis"><div><b>${eur(pend.reduce((s, r) => s + r.total - r.adelanto.devuelto, 0))}</b><small>Pendiente de devolver</small></div><div><b>${pend.length}</b><small>Adelantos abiertos</small></div><div><b>${eur(ad.reduce((s, r) => s + r.adelanto.devuelto, 0))}</b><small>Ya devuelto</small></div></div>
-  <div class="card"><h2>Adelantos a jugadores</h2><p class="aviso" style="margin-top:0">Se crean al registrar un gasto con el concepto «Adelanto jugadores». La devolución se anota contra su adelanto y no cuenta como ingreso en los balances.</p>
-  ${ad.map(r => { const p = r2(r.total - r.adelanto.devuelto); const ok = abierta(tempDe(r.f)); return `<div class="item"><div class="l1"><span>${esc(r.adelanto.persona)}</span><span class="imp">${eur(r.total)}</span></div><div class="l2">${fF(r.f)} · ${esc(r.tipo || actN(r.act))}</div>
-  <div class="l2">${p > 0 ? `<span class="chip mal">Pendiente ${eur(p)}</span>${r.adelanto.devuelto ? ` · devuelto ${eur(r.adelanto.devuelto)}` : ''}` : `<span class="chip ok">Devuelto el ${fF(r.adelanto.fdev)}</span>`} ${r.adelanto.devuelto && ok ? `<button class="btn sec peq" data-undev="${r.id}">Borrar devolución</button>` : ''}</div>
-  ${p > 0 && ok ? `<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><input type="number" step="0.01" value="${p}" id="dv_${r.id}" aria-label="Importe devuelto" style="max-width:130px"><input type="date" value="${HOY}" id="df_${r.id}" aria-label="Fecha" style="max-width:170px"><button class="btn verde peq" data-dev="${r.id}">Registrar devolución</button></div>` : ''}</div>` }).join('') || '<p class="aviso">No hay adelantos.</p>'}</div>`);
-  document.querySelectorAll('[data-undev]').forEach(b => b.onclick = async () => { const r = REG.find(x => x.id === b.dataset.undev); if (!await confirmar('¿Borrar las devoluciones anotadas de este adelanto? Volverá a quedar pendiente.', 'Borrar', 'Cancelar', 'rojo')) return; r.adelanto.devuelto = 0; r.adelanto.fdev = ''; await G('registros', r); VISTAS.adelantos() });
-  document.querySelectorAll('[data-dev]').forEach(b => b.onclick = async () => { const r = REG.find(x => x.id === b.dataset.dev); r.adelanto.devuelto = r2(r.adelanto.devuelto + (parseFloat($('dv_' + r.id).value) || 0)); r.adelanto.fdev = $('df_' + r.id).value || HOY; await G('registros', r); toast('Devolución registrada'); VISTAS.adelantos() });
+  const T = situAdel(), ver = T.filter(x => tempDe(x.a.f) === temp || x.p > 0), pend = T.filter(x => x.p > 0);
+  const fin = `${+temp.slice(0, 4) + 1}-07-31`, dias = dd(HOY, fin), pendT = pend.filter(x => tempDe(x.a.f) === temp);
+  const porP = {}; ver.forEach(x => (porP[x.a.persona] ??= []).push(x));
+  const nuevoAd = per => { editando = { mov: 'ingreso', f: HOY, fp: HOY, just: 'Otros', conc: C_ADEL, moneda: 'EUR', act: 'sinevento-' + tempDe(HOY), medio: '', persona: per || '', prov: per || '' }; vista = 'nuevo'; pintar() };
+  V(`<div class="kpis"><div><b style="color:${pend.length ? 'var(--rojo)' : 'inherit'}">${eur(pend.reduce((s, x) => s + x.p, 0))}</b><small>Pendiente de devolver</small></div><div><b>${eur(T.filter(x => tempDe(x.a.f) === temp).reduce((s, x) => s + x.a.total, 0))}</b><small>Adelantado en ${temp}</small></div><div><b>${eur(REG.filter(r => esDev(r) && tempDe(r.f) === temp).reduce((s, r) => s + r.total, 0))}</b><small>Devuelto en ${temp}</small></div><div><b>${pend.length}</b><small>Adelantos abiertos</small></div></div>
+  ${pend.some(x => tempDe(x.a.f) < temp) ? `<div class="card" style="border-left:4px solid var(--rojo)"><b>Hay adelantos de temporadas anteriores sin devolver.</b> Revisa: ${[...new Set(pend.filter(x => tempDe(x.a.f) < temp).map(x => esc(x.a.persona)))].join(', ')}.</div>` : ''}
+  ${pendT.length && temp === TACT && HOY <= fin ? `<div class="card" style="border-left:4px solid ${dias <= 60 ? 'var(--rojo)' : 'var(--azt)'}">${dias <= 60 ? '<b>⚠ Se acerca el cierre de temporada.</b> ' : ''}Quedan <b>${dias} días</b> hasta el 31 de julio para devolver ${eur(pendT.reduce((s, x) => s + x.p, 0))} de adelantos de esta temporada.</div>` : ''}
+  <div class="card"><h2>Adelantos de jugadores</h2><p class="aviso" style="margin-top:0">Dinero que los jugadores meten en la cuenta del club para darle liquidez. El adelanto cuenta como <b>ingreso</b> («${C_ADEL}») y su devolución como <b>gasto</b> («${C_DEV}»). Salen en las cuentas internas (resumen detallado, memoria económica, informe visual), pero <b>no</b> en los balances del PMD, Gobierno Vasco ni Kirolgi. Ambos se concilian con el banco como cualquier registro.</p>
+  ${editable() ? '<button class="btn peq" id="bNA">+ Registrar adelanto recibido</button>' : ''}</div>
+  ${Object.entries(porP).sort((a, b) => a[0].localeCompare(b[0], 'es')).map(([per, xs]) => { const tA = xs.reduce((s, x) => s + x.a.total, 0), tD = xs.reduce((s, x) => s + x.d, 0), tP = r2(tA - tD); return `<div class="card"><div class="l1" style="display:flex;justify-content:space-between;gap:8px"><h3 style="margin:0">${esc(per)}</h3>${tP > 0 ? `<span class="chip mal">Se le debe ${eur(tP)}</span>` : '<span class="chip ok">Saldado</span>'}</div>
+    <p class="aviso">Adelantado ${eur(tA)} · devuelto ${eur(tD)}</p>
+    ${xs.sort((a, b) => b.a.f.localeCompare(a.a.f)).map(x => { const ok = abierta(tempDe(HOY)) && editable(); return `<div class="item"><div class="l1"><span>Adelanto del ${fF(x.a.f)} ${x.a.estado === 'conciliado' ? '<span class="chip ok">Banco ✓</span>' : '<span class="chip">Sin conciliar</span>'}</span><span class="imp" style="color:var(--verde)">+${eur(x.a.total)}</span></div>
+    ${x.dv.map(d => `<div class="l2">↳ Devolución ${fF(d.f)} · −${eur(d.total)} ${d.estado === 'conciliado' ? '<span class="chip ok">Banco ✓</span>' : '<span class="chip">Sin conciliar</span>'} ${editable() && abierta(tempDe(d.f)) ? `<button class="btn sec peq" data-bdv="${d.id}">Borrar</button>` : ''}</div>`).join('')}
+    <div class="l2">${x.p > 0 ? `<span class="chip mal">Pendiente ${eur(x.p)}</span>` : x.p < 0 ? `<span class="chip mal">Devuelto de más ${eur(-x.p)}</span>` : '<span class="chip ok">Devuelto</span>'} <a href="#" data-ver="${x.a.id}">Ver registro</a></div>
+    ${x.p > 0 && ok ? `<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;align-items:center"><input type="number" step="0.01" value="${x.p}" id="dv_${x.a.id}" aria-label="Importe devuelto" style="max-width:130px"><input type="date" value="${HOY}" id="df_${x.a.id}" aria-label="Fecha de la devolución" style="max-width:170px"><button class="btn verde peq" data-dev="${x.a.id}">Registrar devolución</button></div>` : ''}</div>` }).join('')}
+    ${editable() ? `<button class="btn sec peq" data-na="${esc(per)}" style="margin-top:8px">+ Otro adelanto de ${esc(per)}</button>` : ''}</div>` }).join('') || '<div class="card"><p class="aviso">No hay adelantos en esta temporada.</p></div>'}`);
+  if ($('bNA')) $('bNA').onclick = () => nuevoAd('');
+  document.querySelectorAll('[data-na]').forEach(b => b.onclick = () => nuevoAd(b.dataset.na));
+  document.querySelectorAll('[data-ver]').forEach(b => b.onclick = e => { e.preventDefault(); editando = REG.find(r => r.id === b.dataset.ver); vista = 'nuevo'; pintar() });
+  document.querySelectorAll('[data-bdv]').forEach(b => b.onclick = async () => { const d = REG.find(r => r.id === b.dataset.bdv); if (!await confirmar(`¿Borrar la devolución de ${eur(d.total)} del ${fF(d.f)}?`, 'Borrar', 'Cancelar', 'rojo')) return; if (d.estado === 'conciliado' && !await confirmar('Esta devolución ya está conciliada con el banco. Si la borras, ese movimiento quedará sin justificante. ¿Borrar igualmente?', 'Sí, borrar', 'Cancelar', 'rojo')) return; try { await borrar('registros', d.id); REG.splice(REG.indexOf(d), 1); toast('Devolución borrada'); VISTAS.adelantos() } catch (e) { fallo(e) } });
+  document.querySelectorAll('[data-dev]').forEach(b => b.onclick = async () => {
+    const x = T.find(y => y.a.id === b.dataset.dev), imp = r2(parseFloat($('dv_' + x.a.id).value) || 0), f = $('df_' + x.a.id).value || HOY;
+    if (imp <= 0) return toast('Escribe el importe devuelto'); if (!abierta(tempDe(f))) return toast('Esa fecha es de una temporada cerrada');
+    if (imp > x.p + .005 && !await confirmar(`Vas a devolver ${eur(imp)}, más de lo pendiente (${eur(x.p)}). ¿Seguir?`)) return;
+    if (tempDe(f) !== tempDe(x.a.f) && !await confirmar(`El adelanto es de la temporada ${tempDe(x.a.f)} y la devolución sería de ${tempDe(f)}: el ingreso y el gasto quedarán en temporadas distintas. ¿Seguir?`)) return;
+    const o = { id: nid(), mov: 'gasto', act: 'sinevento-' + tempDe(f), just: 'Otros', conc: C_DEV, tipo: 'Devolución de adelanto', num: '', f, fp: f, prov: x.a.persona, marca: '', cif: '', base: imp, ivaC: 0, moneda: 'EUR', total: imp, medio: '', u4: '', nombreTit: '', personal: false, notas: `Devolución del adelanto del ${fF(x.a.f)}`, persona: x.a.persona, dev: { adel: x.a.id }, estado: 'pendiente', por: { uid: usuario.uid, nombre: usuario.nombre }, en: new Date().toISOString() };
+    b.disabled = true; try { await guardar('registros', o); REG.push(o); toast('Devolución registrada como gasto'); VISTAS.adelantos() } catch (e) { fallo(e); b.disabled = false }
+  });
 };
+
 
 // ============================================================
 //  CONCILIACIÓN · extracto de cuenta y de tarjeta (Banco Sabadell)
@@ -619,11 +671,11 @@ function iConc() { const enc = REG.filter(r => deTemp(r) && r.estado === 'concil
   const t = (l, h) => `<table data-hoja="${h}"><tr><th>Fecha</th><th>Proveedor</th><th>Concepto</th><th>Actividad</th><th>Tarjeta/cuenta</th>${h === 'Encontrados' ? '<th>Movimiento del banco</th>' : ''}<th class="n">Importe</th></tr>${l.map(r => `<tr><td>${fF(r.f)}</td><td>${esc(r.marca || r.prov)}</td><td>${esc(r.conc)}</td><td>${esc(actN(r.act))}</td><td>${r.u4 ? '···' + esc(r.u4) : ''}</td>${h === 'Encontrados' ? `<td>${fF(r.cbanco?.fecha)} ${esc(r.cbanco?.concepto)}</td>` : ''}${tdn(r.total)}</tr>`).join('')}</table>`;
   return `<div class="rep">${cab('Comparativa extracto Banco Sabadell vs. relación de gastos', 'Temporada ' + temp)}<h3>Encontrados en el extracto (${enc.length})</h3>${t(enc, 'Encontrados')}<h3>No encontrados / pendientes (${no.length})</h3>${t(no, 'No encontrados')}</div>` }
 function iRPMD() { const y = +temp.slice(0, 4), ini = y + '-09-01', fin = (y + 1) + '-08-31';
-  const l = gastos(r => r.f >= ini && r.f <= fin).sort((a, b) => cg(a.conc).pmd.localeCompare(cg(b.conc).pmd) || actN(a.act).localeCompare(actN(b.act)) || a.f.localeCompare(b.f));
+  const l = gastos(r => r.f >= ini && r.f <= fin && cg(r.conc).pmd !== NI).sort((a, b) => cg(a.conc).pmd.localeCompare(cg(b.conc).pmd) || actN(a.act).localeCompare(actN(b.act)) || a.f.localeCompare(b.f));
   let B = 0, I = 0, T = 0; const rows = l.map(r => { B += r.base; I += r.ivaC || 0; T += r.total; const a = ACT.find(x => x.id === r.act); return `<tr><td>${esc(r.cif)}</td><td>${esc(r.prov || r.marca)}</td><td>${esc(a?.fija ? 'Gastos sin evento' : actN(r.act))}-${esc(cg(r.conc).pmd === 'Otros gastos' && r.tipo ? r.tipo : cg(r.conc).pmd)}</td>${tdn(r.base)}${r.ivaC ? tdn(r.ivaC) : '<td></td>'}${tdn(r.total)}</tr>` }).join('');
   return `<div class="rep">${cab('Relación de gastos · Patronato Municipal de Deportes', 'Temporada PMD ' + tempPMD(ini) + ' (1/9 – 31/8)')}<table data-hoja="Relación PMD"><tr><th>CIF</th><th>Proveedor</th><th>Concepto</th><th class="n">Base imponible</th><th class="n">IVA</th><th class="n">Total</th></tr>${rows}<tr class="tot"><td></td><td></td><td>TOTAL</td>${tdn(B)}${tdn(I)}${tdn(T)}</tr></table></div>` }
 function iRGV() { const as = GVS.ids.map(id => ACT.find(a => a.id === id)).filter(Boolean); let rows = '';
-  as.forEach((a, ai) => { const l = gastos(r => r.act === a.id && r.f.startsWith(GVS.anio)).sort((x, y) => GV_G.indexOf(cg(x.conc).gv) - GV_G.indexOf(cg(y.conc).gv) || x.f.localeCompare(y.f)); rows += l.map((r, i) => `<tr><td>${ai + 1}_${i + 1}</td><td>${cg(r.conc).gv}</td><td>${esc(r.num)}</td><td>${fF(r.f)}</td><td>${esc(r.marca || r.prov)}</td><td>${esc(r.tipo || r.conc)}</td>${tdn(r.total)}</tr>`).join('') });
+  as.forEach((a, ai) => { const l = gastos(r => r.act === a.id && r.f.startsWith(GVS.anio) && cg(r.conc).gv !== NI).sort((x, y) => GV_G.indexOf(cg(x.conc).gv) - GV_G.indexOf(cg(y.conc).gv) || x.f.localeCompare(y.f)); rows += l.map((r, i) => `<tr><td>${ai + 1}_${i + 1}</td><td>${cg(r.conc).gv}</td><td>${esc(r.num)}</td><td>${fF(r.f)}</td><td>${esc(r.marca || r.prov)}</td><td>${esc(r.tipo || r.conc)}</td>${tdn(r.total)}</tr>`).join('') });
   return `<div class="rep">${cab('ANEXO II · Relación de gastos realizados (total de la actividad)', 'Gobierno Vasco · año ' + GVS.anio)}<p class="aviso">${as.map((a, i) => `${i + 1}. ${esc(a.nombre)}`).join(' · ')}</p><table data-hoja="Anexo II"><tr><th>A) Orden</th><th>B) Tipo</th><th>C) Nº</th><th>D) Fecha</th><th>E) Emisor</th><th>F) Concepto</th><th class="n">G) Importe</th></tr>${rows}</table><p class="aviso">No se podrá incluir como gasto subvencionable el importe de IVA deducible.</p></div>` }
 function iBPMD() { const y = +temp.slice(0, 4), ini = y + '-09-01', fin = (y + 1) + '-08-31'; const g = gastos(r => r.f >= ini && r.f <= fin), i = ingresos(r => r.f >= ini && r.f <= fin);
   const Gs = PMD_G.map(p => { const l = g.filter(r => cg(r.conc).pmd === p); return [p, l.reduce((s, r) => s + r.base, 0), l.reduce((s, r) => s + (r.ivaC || 0), 0), l.reduce((s, r) => s + r.total, 0)] });
@@ -633,7 +685,7 @@ function iBPMD() { const y = +temp.slice(0, 4), ini = y + '-09-01', fin = (y + 1
 function iBGV() { const as = GVS.ids.map(id => ACT.find(a => a.id === id)).filter(Boolean); const tit = ['Gastos de desplazamiento (lugar/es · n.º de personas desplazadas)', 'Gastos de alojamiento (lugar/es · n.º de personas · n.º de días)', 'Otros gastos (detallados)'];
   const fila = (a, i, k) => { const d = GVS.datos[a.id] || { personas: 0, dias: 0, p: [0, 0, 0] }; const real = gastos(r => r.act === a.id && r.f.startsWith(GVS.anio) && cg(r.conc).gv === GV_G[k]).reduce((s, r) => s + r.total, 0); const det = [` - ${d.personas} personas`, ` - ${d.personas} personas - ${d.dias} días`, ' - ' + [...new Set(gastos(r => r.act === a.id && cg(r.conc).gv === 'Otros gastos').map(r => cg(r.conc).res.toLowerCase()))].join('/')]; return { html: `<tr><td>${i + 1}. ${esc(a.nombre)} (${esc(a.lugar)}, ${esc(a.pais)})${det[k]}</td>${tdn(d.p[k])}${tdn(real, real > d.p[k] ? 'style="color:var(--rojo)"' : '')}${tdn(real)}</tr>`, p: d.p[k], r: real } };
   let P = 0, R = 0, body = ''; GV_G.forEach((g, k) => { body += `<tr class="sec"><td colspan="4">${tit[k]}</td></tr>`; as.forEach((a, i) => { const f = fila(a, i, k); P += f.p; R += f.r; body += f.html }) });
-  const ing = ingresos(r => r.f.startsWith(GVS.anio)); const grp = {}; ing.forEach(r => { const k = ci(r.conc).gv; (grp[k] ??= []).push(r) });
+  const ing = ingresos(r => r.f.startsWith(GVS.anio) && ci(r.conc).gv !== NI); const grp = {}; ing.forEach(r => { const k = ci(r.conc).gv; (grp[k] ??= []).push(r) });
   return `<div class="rep">${cab('ANEXO I · Presupuesto liquidado', 'Gobierno Vasco · año ' + GVS.anio)}<h3>GASTOS</h3><table data-hoja="Anexo I gastos"><tr><th>Concepto</th><th class="n">Presupuestado</th><th class="n">Realizado</th><th class="n">Justificado</th></tr>${body}<tr class="tot"><td>Total</td>${tdn(P)}${tdn(R)}${tdn(R)}</tr></table>
   <h3>INGRESOS</h3><table data-hoja="Anexo I ingresos"><tr><th>Concepto</th><th class="n">Realizado</th></tr>${['Aportación de la entidad solicitante', 'Aportaciones de entes públicos', 'Aportaciones de entidades privadas', 'Otros ingresos'].map(k => `<tr class="sec"><td colspan="2">${k}</td></tr>${(grp[k] || []).length ? Object.entries((grp[k] || []).reduce((o, r) => (o[r.conc] = (o[r.conc] || 0) + r.total, o), {})).map(([c, v]) => `<tr><td>${esc(c)}</td>${tdn(v)}</tr>`).join('') : ''}`).join('')}<tr class="tot"><td>Total</td>${tdn(ing.reduce((s, r) => s + r.total, 0))}</tr></table>
   <h3>I. ERANSKINA · Aurrekontu gauzatuta</h3><table data-hoja="I. Eranskina"><tr><th>Kontzeptua</th><th class="n">Aurrekontuan jasotakoa</th><th class="n">Gauzatutakoa</th><th class="n">Justifikatuta</th></tr>${['Joan-etorrietarako gastuak', 'Ostatu-gastuak', 'Beste gastu batzuk (xehatuak)'].map((t, k) => { let p = 0, r = 0; as.forEach((a, i) => { const f = fila(a, i, k); p += f.p; r += f.r }); return `<tr><td>${t}</td>${tdn(p)}${tdn(r)}${tdn(r)}</tr>` }).join('')}<tr class="tot"><td>Guztira</td>${tdn(P)}${tdn(R)}${tdn(R)}</tr></table>
@@ -658,7 +710,7 @@ function iVIS() { const g = gastos(deTemp), i = ingresos(deTemp), tg = g.reduce(
   const ms = MESES_T(temp), mg = ms.map(m => g.filter(r => r.f.startsWith(m)).reduce((s, r) => s + r.total, 0)), mi = ms.map(m => i.filter(r => r.f.startsWith(m)).reduce((s, r) => s + r.total, 0)), mm = Math.max(1, ...mg, ...mi);
   const fin = {}; i.forEach(r => fin[r.conc] = (fin[r.conc] || 0) + r.total); const fe = Object.entries(fin);
   const pp = as.map(a => [a, RES_C.reduce((s, c) => s + M[a.id][c], 0), Object.values(PRES[a.id] || {}).reduce((s, v) => s + (+v || 0), 0)]).filter(x => x[2] > 0);
-  const ad = REG.filter(r => r.adelanto && r.adelanto.devuelto < r.total); const topP = Object.entries(g.reduce((o, r) => (o[r.marca || r.prov] = (o[r.marca || r.prov] || 0) + r.total, o), {})).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  const ad = situAdel().filter(x => x.p > 0), adT = situAdel().filter(x => deTemp(x.a)), adP = {}; adT.forEach(x => { const o = adP[x.a.persona] ??= [0, 0, 0]; o[0] += x.a.total; o[1] += x.d; o[2] += x.p }); const topP = Object.entries(g.reduce((o, r) => (o[r.marca || r.prov] = (o[r.marca || r.prov] || 0) + r.total, o), {})).sort((a, b) => b[1] - a[1]).slice(0, 5);
   return `<div class="rep">${cab('Informe económico de la temporada ' + temp, 'Situación a ' + fF(HOY))}
   <div class="kpis"><div><b>${eur(tg)}</b><small>Gastos</small></div><div><b>${eur(ti)}</b><small>Ingresos</small></div><div><b style="color:${ti - tg >= 0 ? 'var(--verde)' : 'var(--rojo)'}">${eur(ti - tg)}</b><small>Resultado</small></div><div><b>${Math.round(conc * 100)} %</b><small>Justificantes conciliados</small></div><div><b>${eur(prev)}</b><small>Gasto total ${tprev}</small></div></div>
   <h3>¿En qué gastamos?</h3>${cs.map(([c, v]) => `<div class="barrow"><span>${c}</span><div class="bar" style="width:${v / mx * 100}%;background:${COL[c] || '#1f4e9c'}"></div><span class="imp">${eur(v)} · ${Math.round(v / tg * 100)}%</span></div>`).join('') || '<p class="aviso">Sin gastos.</p>'}
@@ -667,7 +719,8 @@ function iVIS() { const g = gastos(deTemp), i = ingresos(deTemp), tg = g.reduce(
   <h3>Evolución mensual</h3><div class="meses">${ms.map((_, k) => `<div><span style="height:${mg[k] / mm * 100}%;background:var(--rojo)" title="Gastos ${eur(mg[k])}"></span><span style="height:${mi[k] / mm * 100}%;background:var(--verde)" title="Ingresos ${eur(mi[k])}"></span></div>`).join('')}</div><div class="mlab">${ms.map(m => `<span>${nomMes(m)}</span>`).join('')}</div><div class="ley"><span><i style="background:var(--rojo)"></i>Gastos</span><span><i style="background:var(--verde)"></i>Ingresos</span></div>
   <h3>¿Cómo nos financiamos?</h3>${ti ? `<div class="stack" style="height:28px">${fe.map(([c, v], k) => `<span style="width:${v / ti * 100}%;background:${FC[k % FC.length]}"></span>`).join('')}</div><div class="ley">${fe.map(([c, v], k) => `<span><i style="background:${FC[k % FC.length]}"></i>${esc(c)} ${Math.round(v / ti * 100)}%</span>`).join('')}</div>` : '<p class="aviso">Sin ingresos.</p>'}
   <h3>Presupuesto vs. realizado</h3>${pp.map(([a, r, p]) => `<div class="barrow"><span>${esc(a.nombre)}</span><div class="stack"><span style="width:${Math.min(100, r / p * 100)}%;background:${r > p ? 'var(--rojo)' : r > p * .85 ? 'var(--ambar)' : 'var(--verde)'}"></span></div><span class="imp">${eur(r)} / ${eur(p)}</span></div>`).join('') || '<p class="aviso">Sin presupuesto.</p>'}
-  <h3>Control</h3><div class="kpis"><div><b>${REG.filter(r => deTemp(r) && r.estado !== 'conciliado').length}</b><small>Justificantes sin conciliar</small></div><div><b>${eur(ad.reduce((s, r) => s + r.total - r.adelanto.devuelto, 0))}</b><small>Adelantos pendientes</small></div></div>
+  <h3>Control</h3><div class="kpis"><div><b>${REG.filter(r => deTemp(r) && r.estado !== 'conciliado').length}</b><small>Justificantes sin conciliar</small></div><div><b>${eur(ad.reduce((s, x) => s + x.p, 0))}</b><small>Adelantos de jugadores pendientes</small></div></div>
+  ${adT.length ? `<table data-hoja="Adelantos de jugadores"><tr><th>Adelantos de jugadores</th><th class="n">Adelantado</th><th class="n">Devuelto</th><th class="n">Pendiente</th></tr>${Object.entries(adP).sort((a, b) => a[0].localeCompare(b[0], 'es')).map(([p, v]) => `<tr><td>${esc(p)}</td>${tdn(v[0])}${tdn(v[1])}${tdn(v[2])}</tr>`).join('')}</table>` : ''}
   <table data-hoja="Principales proveedores"><tr><th>Principales proveedores</th><th class="n">Gasto</th></tr>${topP.map(([p, v]) => `<tr><td>${esc(p)}</td>${tdn(v)}</tr>`).join('')}</table></div>` }
 
 // ============================================================
@@ -817,9 +870,9 @@ function docEco(sel) {
   const ms = MF.per === 'temp' ? MESES_T(MF.val) : Array.from({ length: 12 }, (_, k) => `${MF.val}-${String(k + 1).padStart(2, '0')}`);
   const mg = ms.map(m => g.filter(r => r.f.startsWith(m)).reduce((s, r) => s + r.total, 0)), mi = ms.map(m => i.filter(r => r.f.startsWith(m)).reduce((s, r) => s + r.total, 0)), mm = Math.max(1, ...mg, ...mi);
   let acc = 0; const sal = ms.map((_, k) => acc += mi[k] - mg[k]);
-  const ad = REG.filter(r => r.adelanto && r.adelanto.devuelto < r.total && okA(r)), sc = [...g, ...i].filter(r => r.estado !== 'conciliado');
+  const ad = situAdel().filter(x => x.p > 0 && okA(x.a)), sc = [...g, ...i].filter(r => r.estado !== 'conciliado');
   const top = cs[0], ext = grp(a => a.pais === 'España' ? 'En España' : 'Fuera de España').find(x => x[0] === 'Fuera de España');
-  const concl = [`El periodo se cierra con un resultado de ${eur(res)} (${eur(ti)} de ingresos frente a ${eur(tg)} de gastos).`, top && tg ? `La principal partida de gasto es ${top[0].toLowerCase()}, con el ${Math.round(top[1] / tg * 100)} % del total.` : '', ti ? `Las subvenciones y ayudas federativas suponen el ${Math.round(subv / ti * 100)} % de los ingresos; cuotas y patrocinio, el ${Math.round(prop / ti * 100)} %.` : '', ext ? `La actividad fuera de España concentra ${eur(ext[1])} de gasto.` : '', ad.length ? `Quedan ${eur(ad.reduce((s, r) => s + r.total - r.adelanto.devuelto, 0))} de adelantos a jugadores pendientes de devolver.` : ''].filter(Boolean);
+  const concl = [`El periodo se cierra con un resultado de ${eur(res)} (${eur(ti)} de ingresos frente a ${eur(tg)} de gastos).`, top && tg ? `La principal partida de gasto es ${top[0].toLowerCase()}, con el ${Math.round(top[1] / tg * 100)} % del total.` : '', ti ? `Las subvenciones y ayudas federativas suponen el ${Math.round(subv / ti * 100)} % de los ingresos; cuotas y patrocinio, el ${Math.round(prop / ti * 100)} %.` : '', ext ? `La actividad fuera de España concentra ${eur(ext[1])} de gasto.` : '', ad.length ? `Quedan ${eur(ad.reduce((s, x) => s + x.p, 0))} de adelantos de jugadores pendientes de devolver.` : ''].filter(Boolean);
   let h = '';
   if (S.Portada) h += `<div class="pag portada"><h1>MEMORIA ECONÓMICA</h1><div style="font-size:34px;font-weight:800">${esc(perTxt())}</div><div style="font-size:24px;font-weight:700">CLUB HIELO TXURI-BERRI · CURLING</div>${filtTxt() ? `<p>${esc(filtTxt())}</p>` : ''}<img src="${LOGO}" alt=""></div>`;
   if (S.Resumen) h += `<div class="pag">${chPag(tit)}<h2>Resumen del periodo</h2><div class="kpis"><div><b>${eur(ti)}</b><small>Ingresos</small></div><div><b>${eur(tg)}</b><small>Gastos</small></div><div><b style="color:${res >= 0 ? '#2e7d32' : '#d63a2f'}">${eur(res)}</b><small>Resultado</small></div><div><b>${sel.length}</b><small>Actividades</small></div><div><b>${ti ? Math.round(subv / ti * 100) : 0} %</b><small>Dependencia de subvenciones</small></div><div><b>${tg ? Math.round(prop / tg * 100) : 0} %</b><small>Gasto cubierto con recursos propios</small></div></div>
@@ -835,7 +888,7 @@ function docEco(sel) {
   if (S.Presupuesto) { const pp = porA.filter(x => x.p > 0); h += `<div class="pag">${chPag(tit)}<h2>Ejecución del presupuesto</h2>${pp.length ? `<table data-hoja="Presupuesto"><tr><th>Actividad</th><th class="n">Presupuestado</th><th class="n">Realizado</th><th class="n">Ejecución</th></tr>${pp.map(x => `<tr><td>${esc(x.a.nombre)}</td>${tdn(x.p)}${tdn(x.v)}<td class="n" style="color:${x.v > x.p ? '#d63a2f' : x.v > x.p * .85 ? '#b26a00' : '#2e7d32'};font-weight:700">${Math.round(x.v / x.p * 100)} %</td></tr>`).join('')}<tr class="tot"><td>Total</td>${tdn(pp.reduce((s, x) => s + x.p, 0))}${tdn(pp.reduce((s, x) => s + x.v, 0))}<td></td></tr></table>` : '<p class="aviso">Sin presupuesto para estas actividades.</p>'}</div>` }
   if (S['Evolución mensual']) h += `<div class="pag">${chPag(tit)}<h2>Evolución mensual</h2><div class="meses">${ms.map((_, k) => `<div><span style="height:${mg[k] / mm * 100}%;background:#d63a2f"></span><span style="height:${mi[k] / mm * 100}%;background:#2e7d32"></span></div>`).join('')}</div><div class="mlab">${ms.map(m => `<span>${nomMes(m)}</span>`).join('')}</div><div class="ley"><span><i style="background:#d63a2f"></i>Gastos</span><span><i style="background:#2e7d32"></i>Ingresos</span></div>
   <h3>Saldo acumulado</h3><table data-hoja="Saldo mensual"><tr>${ms.map(m => `<th class="n">${nomMes(m)}</th>`).join('')}</tr><tr>${sal.map(v => tdn(v, `style="color:${v >= 0 ? '#2e7d32' : '#d63a2f'}"`)).join('')}</tr></table></div>`;
-  if (S.Pendientes) h += `<div class="pag">${chPag(tit)}<h2>Situación pendiente</h2><div class="kpis"><div><b>${eur(ad.reduce((s, r) => s + r.total - r.adelanto.devuelto, 0))}</b><small>Adelantos por devolver</small></div><div><b>${sc.length}</b><small>Justificantes sin conciliar</small></div><div><b>${eur(sc.reduce((s, r) => s + r.total, 0))}</b><small>Importe sin conciliar</small></div></div>${ad.map(r => `<div class="item">${esc(r.adelanto.persona)} · ${eur(r.total - r.adelanto.devuelto)} pendiente</div>`).join('')}</div>`;
+  if (S.Pendientes) h += `<div class="pag">${chPag(tit)}<h2>Situación pendiente</h2><div class="kpis"><div><b>${eur(ad.reduce((s, x) => s + x.p, 0))}</b><small>Adelantos de jugadores por devolver</small></div><div><b>${sc.length}</b><small>Justificantes sin conciliar</small></div><div><b>${eur(sc.reduce((s, r) => s + r.total, 0))}</b><small>Importe sin conciliar</small></div></div>${ad.map(x => `<div class="item">${esc(x.a.persona)} · adelantó ${eur(x.a.total)} el ${fF(x.a.f)} · ${eur(x.p)} pendiente</div>`).join('')}</div>`;
   return h;
 }
 
@@ -901,7 +954,7 @@ async function leerFotoCal(f) {
     let data, mime;
     if (f.type === 'application/pdf') { if (f.size > 15e6) return toast('PDF demasiado grande (máx. 15 MB)'); data = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result.split(',')[1]); fr.onerror = rej; fr.readAsDataURL(f) }); mime = 'application/pdf' }
     else { data = (await comprimir(f, 2200, .85)).split(',')[1]; mime = 'image/jpeg' }
-    const { eventos: evs } = await script({ accion: 'leerCalendario', imagen: data, mime, hoy: HOY });
+    const { eventos: evs } = await script({ accion: 'leerCalendario', imagen: data, mime, hoy: HOY }, 90);
     REV = (evs || []).map(e => ({ nombre: e.nombre || '', tipo: ['competicion', 'otros'].includes(e.tipo) ? e.tipo : '', cat: CFG.categorias.includes(e.cat) ? e.cat : '', mod: MODS.includes(e.mod) ? e.mod : '', rep: ['Club', 'Selección española'].includes(e.rep) ? e.rep : '', lugar: e.lugar || '', pais: PAISES.includes(e.pais) ? e.pais : '', ini: /^\d{4}-\d{2}-\d{2}$/.test(e.ini || '') ? e.ini : '', fin: /^\d{4}-\d{2}-\d{2}$/.test(e.fin || '') ? e.fin : '' }));
     if (!REV.length) return toast('No se han encontrado eventos en la foto');
     toast(`${REV.length} evento(s) encontrados: revísalos`); pintarRevision(); $('revision').scrollIntoView({ behavior: 'smooth' });
@@ -1019,8 +1072,8 @@ VISTAS.cgestion = async function () {
   V(`<div class="card"><h2>Tarjetas y cuentas guardadas</h2>${MED.map(m => `<div class="item"><div class="l1"><span>${esc(m.tipo)} ···${esc(m.u4)}</span><span>${esc(m.tit)} ${adm ? `<button class="btn sec peq" data-qm="${m.id}">Quitar</button>` : ''}</span></div></div>`).join('') || '<p class="aviso">Ninguna. Se añaden desde el formulario de registro.</p>'}<p class="aviso">Solo se guardan los 4 últimos dígitos.</p></div>
   <div class="card"><h2>Configuración de Gestión ${adm ? '' : '<span class="chip mal">Solo lectura</span>'}</h2><p class="aviso" style="margin-top:0">Un concepto en uso no se borra: se desactiva (deja de salir en el formulario, pero los registros antiguos siguen igual).</p>
   <h3>Conceptos de gasto</h3>${listaCfg('gasto', CFG.gasto)}<h3>Conceptos de ingreso</h3>${listaCfg('ingreso', CFG.ingreso)}<h3>Justificantes</h3>${listaCfg('justificantes', CFG.justificantes)}<h3>Categorías de actividad</h3>${listaCfg('categorias', CFG.categorias)}<h3>Monedas habituales</h3>${listaCfg('monedas', CFG.monedas)}
-  <h3>Correspondencia de los gastos con cada institución</h3><div class="scroll"><table><tr><th>Concepto</th><th>PMD</th><th>Kirolgi</th><th>Gobierno Vasco</th><th>Resumen detallado</th></tr>${CFG.gasto.map((c, i) => `<tr><td>${esc(c.n)}</td>${['pmd', 'kir', 'gv', 'res'].map(k => { const ops = k === 'pmd' ? PMD_G : k === 'kir' ? KIR_G.map(x => x[0]) : k === 'gv' ? GV_G : RES_C; return `<td><select data-map="g|${i}|${k}" ${adm ? '' : 'disabled'}>${ops.map(o => opt(o, o, o === c[k])).join('')}</select></td>` }).join('')}</tr>`).join('')}</table></div>
-  <h3>Correspondencia de los ingresos</h3><div class="scroll"><table><tr><th>Concepto</th><th>PMD</th><th>Kirolgi</th><th>Gobierno Vasco</th></tr>${CFG.ingreso.map((c, i) => `<tr><td>${esc(c.n)}</td>${['pmd', 'kir', 'gv'].map(k => { const ops = k === 'pmd' ? PMD_I : k === 'kir' ? KIR_I.map(x => x[0]) : ['Aportación de la entidad solicitante', 'Aportaciones de entes públicos', 'Aportaciones de entidades privadas', 'Otros ingresos']; return `<td><select data-map="i|${i}|${k}" ${adm ? '' : 'disabled'}>${ops.map(o => opt(o, o, o === c[k])).join('')}</select></td>` }).join('')}</tr>`).join('')}</table></div>
+  <h3>Correspondencia de los gastos con cada institución</h3><div class="scroll"><table><tr><th>Concepto</th><th>PMD</th><th>Kirolgi</th><th>Gobierno Vasco</th><th>Resumen detallado</th></tr>${CFG.gasto.map((c, i) => `<tr><td>${esc(c.n)}</td>${['pmd', 'kir', 'gv', 'res'].map(k => { const ops = k === 'pmd' ? [...PMD_G, NI] : k === 'kir' ? [...KIR_G.map(x => x[0]), NI] : k === 'gv' ? [...GV_G, NI] : RES_C; return `<td><select data-map="g|${i}|${k}" ${adm ? '' : 'disabled'}>${ops.map(o => opt(o, o, o === c[k])).join('')}</select></td>` }).join('')}</tr>`).join('')}</table></div>
+  <h3>Correspondencia de los ingresos</h3><div class="scroll"><table><tr><th>Concepto</th><th>PMD</th><th>Kirolgi</th><th>Gobierno Vasco</th></tr>${CFG.ingreso.map((c, i) => `<tr><td>${esc(c.n)}</td>${['pmd', 'kir', 'gv'].map(k => { const ops = [...(k === 'pmd' ? PMD_I : k === 'kir' ? KIR_I.map(x => x[0]) : ['Aportación de la entidad solicitante', 'Aportaciones de entes públicos', 'Aportaciones de entidades privadas', 'Otros ingresos']), NI]; return `<td><select data-map="i|${i}|${k}" ${adm ? '' : 'disabled'}>${ops.map(o => opt(o, o, o === c[k])).join('')}</select></td>` }).join('')}</tr>`).join('')}</table></div>
   <h3>Conciliación</h3><div class="g2"><div><label for="cfD">Margen de días</label><input id="cfD" type="number" value="${CFG.conc.dias}" ${adm ? '' : 'disabled'}></div><div><label for="cfT">Tolerancia (€)</label><input id="cfT" type="number" step="0.01" value="${CFG.conc.tol}" ${adm ? '' : 'disabled'}></div></div>
   <p class="aviso">Periodos: temporada del club 1 agosto – 31 julio · PMD 1 septiembre – 31 agosto · Gobierno Vasco año natural · cierre automático de temporadas anteriores a la anterior.</p></div>
   <div class="card"><h2>Historial de cambios</h2>${hist.map(h => `<div class="item"><div class="l2">${new Date(h.f).toLocaleString('es-ES')} · ${esc(h.por)} · ${esc(h.que)}</div></div>`).join('') || '<p class="aviso">Sin cambios registrados.</p>'}</div>`);
