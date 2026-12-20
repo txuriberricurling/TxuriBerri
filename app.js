@@ -215,7 +215,7 @@ document.querySelectorAll('[data-zona]').forEach(ic => ic.onclick = ic.onkeydown
   zona = ic.dataset.zona; vista = zona === 'gestion' && esPrincipal() ? 'registros' : ZONAS[zona].tabs[0][0]; calMes = HOY.slice(0, 7); editando = null; actMem = null; infSel = null; ir('zona');
 });
 const ZONAS = {
-  calendario: { t: 'Calendario', temp: false, tabs: [['calmes', 'Mes'], ['callista', 'Próximas']] },
+  calendario: { t: 'Calendario', temp: false, tabs: [['calmes', 'Mes'], ['callista', 'Próximas'], ['calpas', 'Pasadas']] },
   gestion: { t: 'Gestión', temp: true, tabs: [['nuevo', 'Nuevo registro'], ['registros', 'Registros'], ['conciliar', 'Conciliar'], ['presupuestos', 'Presupuestos'], ['adelantos', 'Adelantos'], ['proveedores', 'Proveedores'], ['actividades', 'Actividades'], ['informes', 'Informes']] },
   memorias: { t: 'Memorias', temp: true, tabs: [['mact', 'Actividades'], ['plantilla', 'Plantilla'], ['crear', 'Crear memoria']] },
   cuotas: { t: 'Cuotas', temp: true, tabs: [['cuadricula', 'Cuotas'], ['pendientes', 'Pendientes']] },
@@ -1303,6 +1303,16 @@ VISTAS.calmes = function () {
 VISTAS.callista = function () {
   const ev = eventos().filter(a => a.fin >= HOY); const grupos = {}; ev.forEach(a => (grupos[a.ini.slice(0, 7)] ??= []).push(a));
   V(`<div class="card"><h2>Próximas actividades</h2>${Object.entries(grupos).map(([k, l]) => `<h3 style="text-transform:capitalize">${NOMBRE_MES[+k.slice(5, 7) - 1]} ${k.slice(0, 4)}</h3>${l.map(itemEv).join('')}`).join('') || '<p class="aviso">No hay actividades próximas.</p>'}</div>`);
+  enlazarEv();
+};
+let calPasT = TACT;
+VISTAS.calpas = function () {
+  const ts = [...new Set(eventos().filter(a => a.fin < HOY).map(a => tempDe(a.ini)))].sort().reverse(); if (calPasT !== 'todas' && !ts.includes(calPasT)) calPasT = ts[0] || TACT;
+  const ev = eventos().filter(a => a.fin < HOY && (calPasT === 'todas' || tempDe(a.ini) === calPasT)).sort((a, b) => b.ini.localeCompare(a.ini)); const grupos = {}; ev.forEach(a => (grupos[a.ini.slice(0, 7)] ??= []).push(a));
+  V(`<div class="card"><h2>Actividades pasadas</h2><label for="cpT">Temporada</label><select id="cpT" style="width:auto">${ts.map(t => opt(t, t, t === calPasT)).join('')}${opt('todas', 'Todas', calPasT === 'todas')}</select>
+  <p class="aviso">${ev.length} actividad${ev.length === 1 ? '' : 'es'}, de la más reciente a la más antigua.</p>
+  ${Object.entries(grupos).map(([k, l]) => `<h3 style="text-transform:capitalize">${NOMBRE_MES[+k.slice(5, 7) - 1]} ${k.slice(0, 4)}</h3>${l.map(itemEv).join('')}`).join('') || '<p class="aviso">No hay actividades pasadas.</p>'}</div>`);
+  $('cpT').onchange = e => { calPasT = e.target.value; VISTAS.calpas() };
   enlazarEv();
 };
 const itemEv = a => `<div class="item click" data-ev="${a.id}" style="border-left:5px solid ${colMod(a)}"><div class="l1"><span>${esc(a.nombre)}</span><span class="imp">${a.ini === a.fin ? ddmm(a.ini) : ddmm(a.ini) + ' – ' + ddmm(a.fin)}</span></div><div class="l2">${lugarTxt(a)} · ${esc(modTxt(a))} · ${a.tipo === 'otros' ? 'Concentración / entrenamiento' : esc(a.cat)}${a.rep === 'Selección española' ? ' · <span class="chip mal">Selección española</span>' : ''}</div></div>`;
