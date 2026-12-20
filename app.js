@@ -468,7 +468,8 @@ VISTAS.registros = function () {
 let fotoArchivo = null;
 VISTAS.nuevo = function () {
   if (!editando?.id && esPrincipal()) { V(`<div class="card" style="border-left:5px solid var(--azt)"><h2 style="margin-top:0">Nuevo registro</h2><p>${AVISO_PRINC}</p><button class="btn" id="bIrReg">Ver registros</button></div>`); $('bIrReg').onclick = () => { vista = 'registros'; pintar() }; return }
-  const r = editando || { mov: 'gasto', f: HOY, fp: HOY, just: 'Ticket', conc: 'Desplazamiento', moneda: 'EUR', act: '', medio: '' };
+  const ultAct = (() => { try { const id = localStorage.getItem('tb_ultAct_' + (usuario?.uid || '')); return actsT().some(a => a.id === id) ? id : '' } catch (e) { return '' } })();
+  const r = editando || { mov: 'gasto', f: HOY, fp: HOY, just: 'Ticket', conc: 'Desplazamiento', moneda: 'EUR', act: ultAct, medio: '' };
   const ing = r.mov === 'ingreso'; const ro = !editable() || (r.id && !abierta(tempDe(r.f)));
   const conceptos = (ing ? CFG.ingreso : CFG.gasto).filter(c => c.activo || c.n === r.conc).map(c => c.n).sort((a, b) => a.localeCompare(b, 'es'));
   const otrasMon = (() => { try { return Intl.supportedValuesOf('currency').filter(c => !CFG.monedas.includes(c)) } catch { return ['GBP', 'NOK', 'PLN', 'HUF', 'RON', 'JPY', 'AUD'] } })();
@@ -480,7 +481,7 @@ VISTAS.nuevo = function () {
   <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><label class="btn sec peq" style="margin:0;color:var(--azt)">📷 Hacer foto<input type="file" id="iFoto" accept="image/*" capture="environment" class="oculto"></label><label class="btn sec peq" style="margin:0;color:var(--azt)">📁 Subir foto o PDF<input type="file" id="iArch" accept="image/*,application/pdf,.pdf" class="oculto"></label><button class="btn peq" id="bIA" disabled>Leer con IA</button>
   <span id="docGuardado">${r.id ? btnDoc(r) : ''}</span><img id="prevFoto" class="oculto mini" alt="Ver la foto elegida" style="height:60px;width:auto"><button type="button" id="prevPdf" class="bdoc oculto"></button></div>
   <p class="aviso">La IA rellena los datos del justificante (foto o PDF): revísalos antes de guardar. Toca la miniatura o «Ver» para ampliarlo.</p>
-  <label for="cAct"><i>1</i>Actividad</label><select id="cAct">${opt('', '— Selecciona —')}${actsT().map(a => opt(a.id, a.nombre + (a.lugar && a.lugar !== '—' ? ' · ' + a.lugar : ''), a.id === r.act)).join('')}</select>
+  <label for="cAct"><i>1</i>Actividad${!r.id && ultAct && r.act === ultAct ? ' <small class="chip inf" style="font-weight:600">la misma que tu último ticket</small>' : ''}</label><select id="cAct">${opt('', '— Selecciona —')}${actsT().map(a => opt(a.id, a.nombre + (a.lugar && a.lugar !== '—' ? ' · ' + a.lugar : ''), a.id === r.act)).join('')}</select>
   <div class="g2"><div><label for="cJust"><i>2</i>Justificante</label><select id="cJust">${CFG.justificantes.map(j => opt(j, j, j === r.just)).join('')}</select></div>
   <div><label for="cConc"><i>3</i>Concepto</label><select id="cConc">${conceptos.map(c => opt(c, c, c === r.conc)).join('')}</select></div></div>
   <div id="cajaAdel" class="oculto"><div class="g2"><div><label for="cAdel">Jugador/a</label><select id="cAdel">${opt('', '— Selecciona —')}${[...PERS].sort((a, b) => a.n.localeCompare(b.n, 'es')).map(p => opt(p.n, p.n, p.n === r.persona)).join('')}</select></div><div id="cajaDevA"><label for="cDevA">Adelanto que se devuelve</label><select id="cDevA"></select></div></div><p class="aviso" id="avAdel"></p></div>
@@ -576,7 +577,7 @@ VISTAS.nuevo = function () {
         if (pdf) { o.esPdf = true; delete o.fotoMini } else { delete o.esPdf; o.fotoMini = await comprimir(fotoArchivo, 240, .6).catch(() => '') }
       }
       await guardar('registros', o);
-      const k = REG.findIndex(x => x.id === o.id); if (k >= 0) REG[k] = o; else REG.push(o); registrarProv(o);
+      const k = REG.findIndex(x => x.id === o.id); if (k >= 0) REG[k] = o; else REG.push(o); registrarProv(o); if (!r.id && !esAdel(o) && !esDev(o)) try { localStorage.setItem('tb_ultAct_' + usuario.uid, o.act) } catch (e) { }
       toast(r.id ? 'Registro actualizado' : 'Registro guardado'); editando = null; vista = 'registros'; pintar();
     } catch (e) { fallo(e); $('bSave').disabled = false }
   };
