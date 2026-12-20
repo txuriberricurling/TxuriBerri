@@ -291,6 +291,17 @@ const botonesExp = (pdf = true, xls = true) => `${pdf ? '<button class="btn peq"
 function enlazarExp(nombre, horizontal, xls = true) { if ($('bPDF')) $('bPDF').onclick = () => exportarPDF(nombre, horizontal); if ($('bXLS')) $('bXLS').onclick = () => exportarExcel(nombre) }
 const cab = (t, sub) => `<div class="cab"><img src="${LOGO}" alt=""><div><b>${esc(t)}</b><span class="aviso">${esc(CLUB.nombre)} · ${esc(sub)}</span></div></div>`;
 
+// ===== miembros que registran (colores fijos) =====
+const PAL = ['#1f5fbf', '#c62828', '#2e7d32', '#7b3fb5', '#e66a00', '#00838f', '#8d5524', '#c2185b', '#827717', '#455a64', '#5e35b1', '#00695c'];
+const claro = (hex, a = .16) => { const n = parseInt(hex.slice(1), 16), r = n >> 16, g = n >> 8 & 255, b = n & 255, m = c => Math.round(255 - (255 - c) * a); return `#${[m(r), m(g), m(b)].map(x => x.toString(16).padStart(2, '0')).join('')}` };
+function miembros() { // en orden de su primer registro: así cada uno conserva su color
+  const M = new Map(); [...REG].sort((a, b) => (a.en || '').localeCompare(b.en || '')).forEach(r => { const u = r.por?.uid || 'sin'; if (!M.has(u)) M.set(u, { uid: u, nombre: r.por?.nombre || 'Sin indicar' }); else if (r.por?.nombre) M.get(u).nombre = r.por.nombre });
+  return [...M.values()].map((m, i) => ({ ...m, c: PAL[i % PAL.length], bg: claro(PAL[i % PAL.length]) }));
+}
+const colorM = uid => miembros().find(m => m.uid === (uid || 'sin')) || { c: '#667085', bg: '#eef0f3', nombre: 'Sin indicar' };
+const chipM = r => { const m = colorM(r.por?.uid); return `<span class="chipm" style="background:${m.c}">✎ ${esc(r.por?.nombre || m.nombre)}</span>` };
+document.head.insertAdjacentHTML('beforeend', '<style>.chipm{display:inline-block;color:#fff;border-radius:999px;padding:2px 9px;font-size:12px;font-weight:700;white-space:nowrap}.punto{display:inline-block;width:12px;height:12px;border-radius:50%;vertical-align:middle;margin-right:6px}.item.mbr{border-left:5px solid var(--mc)}</style>');
+
 // ===== visor de fotos y PDF (ampliar / reducir / cerrar) =====
 const VCACHE = {};
 document.head.insertAdjacentHTML('beforeend', `<style>
@@ -388,22 +399,44 @@ function comprimir(file, max = 1600, q = .82) { return new Promise((res, rej) =>
 // ============================================================
 //  GESTIÓN · registros, formulario, actividades, presupuestos, adelantos
 // ============================================================
-let fAct = '', fEst = '', fTipo = '', fQ = '';
+const FR = { act: '', est: '', tipo: '', q: '', desde: '', hasta: '', conc: '', med: '', doc: '', por: '' };
+const filtrarRegs = (F, sinPor) => regsT().filter(r => (!F.act || r.act === F.act) && (!F.est || estadoR(r) === F.est) && (!F.tipo || r.mov === F.tipo) && (!F.desde || r.f >= F.desde) && (!F.hasta || r.f <= F.hasta) && (!F.conc || r.conc === F.conc) && (!F.med || (F.med === '-' ? !r.u4 : r.u4 === F.med)) && (!F.doc || (F.doc === 'si') === tieneDoc(r)) && (sinPor || !F.por || (r.por?.uid || 'sin') === F.por) && (!F.q || [r.prov, r.marca, r.cif, r.num, r.tipo, r.conc, r.notas].join(' ').toLowerCase().includes(F.q.toLowerCase()))).sort((a, b) => b.f.localeCompare(a.f) || (b.en || '').localeCompare(a.en || ''));
+const nFiltrosExtra = F => ['desde', 'hasta', 'conc', 'med', 'doc'].filter(k => F[k]).length;
+function filtrosHTML(F, p) {
+  const concs = [...new Set([...CFG.gasto, ...CFG.ingreso].map(c => c.n))].sort((a, b) => a.localeCompare(b, 'es')), meds = [...new Map(regsT().filter(r => r.u4).map(r => [r.u4, `···${r.u4} · ${r.nombreTit || ''}`])).entries()];
+  return `<div class="g2"><div><label for="${p}por">Registrado por</label><select id="${p}por">${opt('', 'Todos los miembros')}${miembros().map(m => opt(m.uid, m.nombre, m.uid === F.por)).join('')}</select></div>
+  <div><label for="${p}act">Actividad</label><select id="${p}act">${opt('', 'Todas')}${actsT().map(a => opt(a.id, a.nombre, a.id === F.act)).join('')}</select></div>
+  <div><label for="${p}tipo">Tipo</label><select id="${p}tipo">${[['', 'Gastos e ingresos'], ['gasto', 'Gastos'], ['ingreso', 'Ingresos']].map(([v, t]) => opt(v, t, v === F.tipo)).join('')}</select></div>
+  <div><label for="${p}est">Estado</label><select id="${p}est">${[['', 'Todos'], ['pendiente', 'Sin conciliar'], ['conciliado', 'Conciliados'], ['personal', 'Tarjeta personal']].map(([v, t]) => opt(v, t, v === F.est)).join('')}</select></div></div>
+  <label for="${p}q">Buscar</label><input id="${p}q" value="${esc(F.q)}" placeholder="Proveedor, CIF, nº, notas…">
+  <details ${nFiltrosExtra(F) ? 'open' : ''} style="margin-top:8px"><summary style="cursor:pointer;font-weight:700;color:var(--azt)">Más filtros${nFiltrosExtra(F) ? ` (${nFiltrosExtra(F)})` : ''}</summary>
+  <div class="g2"><div><label for="${p}desde">Desde</label><input type="date" id="${p}desde" value="${F.desde}"></div><div><label for="${p}hasta">Hasta</label><input type="date" id="${p}hasta" value="${F.hasta}"></div>
+  <div><label for="${p}conc">Concepto</label><select id="${p}conc">${opt('', 'Todos')}${concs.map(c => opt(c, c, c === F.conc)).join('')}</select></div>
+  <div><label for="${p}med">Tarjeta / cuenta</label><select id="${p}med">${opt('', 'Todas')}${meds.map(([u, t]) => opt(u, t, u === F.med)).join('')}${opt('-', 'Sin tarjeta ni cuenta', F.med === '-')}</select></div>
+  <div><label for="${p}doc">Foto / PDF</label><select id="${p}doc">${[['', 'Con y sin justificante'], ['si', 'Con foto o PDF'], ['no', 'Sin foto ni PDF']].map(([v, t]) => opt(v, t, v === F.doc)).join('')}</select></div></div></details>
+  ${Object.values(F).some(Boolean) ? `<button class="btn sec peq" id="${p}x" style="margin-top:8px">Quitar filtros</button>` : ''}`;
+}
+function enlazarFiltros(F, p, repintar) {
+  ['por', 'act', 'tipo', 'est', 'desde', 'hasta', 'conc', 'med', 'doc'].forEach(k => { const e = $(p + k); if (e) e.onchange = () => { F[k] = e.value; repintar() } });
+  $(p + 'q').oninput = e => { F.q = e.target.value; clearTimeout(window._q); window._q = setTimeout(() => { repintar(); const q = $(p + 'q'); q.focus(); q.setSelectionRange(q.value.length, q.value.length) }, 400) };
+  if ($(p + 'x')) $(p + 'x').onclick = () => { Object.keys(F).forEach(k => F[k] = ''); repintar() };
+}
+// resumen por miembro sobre una lista de registros
+const resumenM = l => miembros().map(m => { const x = l.filter(r => (r.por?.uid || 'sin') === m.uid); return { ...m, n: x.length, g: r2(x.filter(r => r.mov === 'gasto' && r.moneda === 'EUR').reduce((s, r) => s + r.total, 0)), i: r2(x.filter(r => r.mov === 'ingreso' && r.moneda === 'EUR').reduce((s, r) => s + r.total, 0)) } }).filter(m => m.n);
 const estadoR = r => r.estado === 'conciliado' ? 'conciliado' : r.personal ? 'personal' : 'pendiente';
 const chipEstado = r => ({ conciliado: '<span class="chip ok">Conciliado</span>', personal: '<span class="chip mal">Tarjeta personal · reintegro</span>', pendiente: '<span class="chip pend">Sin conciliar</span>' })[estadoR(r)];
 VISTAS.registros = function () {
-  const l = regsT().filter(r => (!fAct || r.act === fAct) && (!fEst || estadoR(r) === fEst) && (!fTipo || r.mov === fTipo) && (!fQ || [r.prov, r.marca, r.cif, r.num, r.tipo, r.conc].join(' ').toLowerCase().includes(fQ.toLowerCase()))).sort((a, b) => b.f.localeCompare(a.f));
+  const l = filtrarRegs(FR), rm = resumenM(filtrarRegs(FR, true));
   const g = l.filter(r => r.mov === 'gasto' && r.moneda === 'EUR').reduce((s, r) => s + r.total, 0), i = l.filter(r => r.mov === 'ingreso' && r.moneda === 'EUR').reduce((s, r) => s + r.total, 0);
   V(`<div class="kpis"><div><b>${eur(g)}</b><small>Gastos</small></div><div><b>${eur(i)}</b><small>Ingresos</small></div><div><b style="color:${i - g >= 0 ? 'var(--verde)' : 'var(--rojo)'}">${eur(i - g)}</b><small>Resultado</small></div><div><b>${l.filter(r => r.estado !== 'conciliado').length}</b><small>Sin conciliar</small></div></div>
-  <div class="card"><div class="g2"><div><label for="fa">Actividad</label><select id="fa">${opt('', 'Todas')}${actsT().map(a => opt(a.id, a.nombre, a.id === fAct)).join('')}</select></div>
-  <div><label for="fe">Estado</label><select id="fe">${[['', 'Todos'], ['pendiente', 'Sin conciliar'], ['conciliado', 'Conciliados'], ['personal', 'Tarjeta personal']].map(([v, t]) => opt(v, t, v === fEst)).join('')}</select></div>
-  <div><label for="ft">Tipo</label><select id="ft">${[['', 'Gastos e ingresos'], ['gasto', 'Gastos'], ['ingreso', 'Ingresos']].map(([v, t]) => opt(v, t, v === fTipo)).join('')}</select></div>
-  <div><label for="fq">Buscar</label><input id="fq" value="${esc(fQ)}" placeholder="Proveedor, CIF, nº…"></div></div></div>
-  ${l.map(r => `<div class="item click" data-id="${r.id}"><div class="l1"><span>${esc(r.marca || r.prov)}</span><span class="imp" style="color:${r.mov === 'ingreso' ? 'var(--verde)' : 'inherit'}">${r.mov === 'ingreso' ? '+' : '−'}${eur(r.total, r.moneda)}</span></div>
+  <div class="card">${filtrosHTML(FR, 'fr_')}</div>
+  ${rm.length ? `<div class="card"><h3 style="margin-top:0">Registros por miembro</h3><p class="aviso" style="margin-top:0">Toca un miembro para ver solo sus registros.</p>${rm.map(m => `<div class="item click" data-mb="${esc(m.uid)}" style="border-left:5px solid ${m.c};${FR.por === m.uid ? `background:${m.bg}` : ''}"><div class="l1"><span><span class="punto" style="background:${m.c}"></span><b>${esc(m.nombre)}</b></span><span>${m.n} registro${m.n === 1 ? '' : 's'}</span></div><div class="l2">Gastos ${eur(m.g)} · Ingresos ${eur(m.i)}</div></div>`).join('')}</div>` : ''}
+  <p class="aviso">${l.length} registro${l.length === 1 ? '' : 's'}${FR.por ? ' de ' + esc(colorM(FR.por).nombre) : ''}.</p>
+  ${l.map(r => `<div class="item click mbr" data-id="${r.id}" style="--mc:${colorM(r.por?.uid).c}"><div class="l1"><span>${esc(r.marca || r.prov)}</span><span class="imp" style="color:${r.mov === 'ingreso' ? 'var(--verde)' : 'inherit'}">${r.mov === 'ingreso' ? '+' : '−'}${eur(r.total, r.moneda)}</span></div>
   <div class="l2">${fF(r.f)} · ${esc(r.conc)}${r.tipo ? ' (' + esc(r.tipo) + ')' : ''} · ${esc(actN(r.act))}</div>
-  <div class="l2">${r.mov === 'ingreso' ? '<span class="chip inf">Ingreso</span> ' : ''}${chipEstado(r)} ${esAdel(r) ? (situAdel().find(x => x.a.id === r.id)?.p > 0 ? `<span class="chip mal">Adelanto de ${esc(r.persona)} pendiente</span>` : `<span class="chip ok">Adelanto de ${esc(r.persona)} devuelto</span>`) : esDev(r) ? `<span class="chip inf">Devolución a ${esc(r.persona)}</span>` : ''} ${r.u4 ? '···' + esc(r.u4) + ' ' + esc(r.nombreTit) : ''}</div>${tieneDoc(r) ? `<div class="l2" style="margin-top:6px">${btnDoc(r)}</div>` : ''}</div>`).join('') || '<p class="aviso">No hay registros con esos filtros.</p>'}`);
-  $('fa').onchange = e => { fAct = e.target.value; VISTAS.registros() }; $('fe').onchange = e => { fEst = e.target.value; VISTAS.registros() }; $('ft').onchange = e => { fTipo = e.target.value; VISTAS.registros() };
-  $('fq').oninput = e => { fQ = e.target.value; clearTimeout(window._q); window._q = setTimeout(() => { VISTAS.registros(); const q = $('fq'); q.focus(); q.setSelectionRange(q.value.length, q.value.length) }, 400) };
+  <div class="l2">${r.mov === 'ingreso' ? '<span class="chip inf">Ingreso</span> ' : ''}${chipEstado(r)} ${esAdel(r) ? (situAdel().find(x => x.a.id === r.id)?.p > 0 ? `<span class="chip mal">Adelanto de ${esc(r.persona)} pendiente</span>` : `<span class="chip ok">Adelanto de ${esc(r.persona)} devuelto</span>`) : esDev(r) ? `<span class="chip inf">Devolución a ${esc(r.persona)}</span>` : ''} ${r.u4 ? '···' + esc(r.u4) + ' ' + esc(r.nombreTit) : ''}</div><div class="l2" style="margin-top:4px">${chipM(r)}${r.en ? ` <small>${fF(r.en.slice(0, 10))}</small>` : ''}</div>${tieneDoc(r) ? `<div class="l2" style="margin-top:6px">${btnDoc(r)}</div>` : ''}</div>`).join('') || '<p class="aviso">No hay registros con esos filtros.</p>'}`);
+  enlazarFiltros(FR, 'fr_', VISTAS.registros);
+  document.querySelectorAll('[data-mb]').forEach(x => x.onclick = () => { FR.por = FR.por === x.dataset.mb ? '' : x.dataset.mb; VISTAS.registros() });
   document.querySelectorAll('.item[data-id]').forEach(x => x.onclick = () => { editando = REG.find(r => r.id === x.dataset.id); vista = 'nuevo'; pintar() });
 };
 
@@ -632,6 +665,34 @@ function aNum(v) { if (typeof v === 'number') return v; let s = (v ?? '').toStri
 const mesAnt = ym => { let [y, m] = ym.split('-').map(Number); m--; if (!m) { m = 12; y-- } return `${y}-${String(m).padStart(2, '0')}` };
 const mesSig = ym => { let [y, m] = ym.split('-').map(Number); m++; if (m > 12) { m = 1; y++ } return `${y}-${String(m).padStart(2, '0')}` };
 const tapar = t => (t ?? '').toString().replace(/\d{12,19}/g, n => '···' + n.slice(-4));
+// Extracto de cuenta en PDF (el original de la banca online, con texto): se convierte en filas como las del Excel
+async function pdfAFilas(file) {
+  await cargarJS('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js');
+  pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  const doc = await pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise, it = [];
+  for (let p = 1; p <= doc.numPages; p++) { const pg = await doc.getPage(p), h = pg.getViewport({ scale: 1 }).height; (await pg.getTextContent()).items.forEach(x => { const t = x.str.trim(); if (t) it.push({ p, x: x.transform[4], r: x.transform[4] + x.width, y: h - x.transform[5], t }) }) }
+  if (!it.length) throw new Error('este PDF no tiene texto (parece escaneado). Descarga el extracto en PDF desde la banca online del Sabadell, o usa el Excel');
+  const meta = k => { const e = it.find(x => new RegExp('^' + k, 'i').test(x.t)); if (!e) return ''; const v = e.t.replace(new RegExp('^' + k + '\\s*:?\\s*', 'i'), ''); return v || (it.filter(x => x.p === e.p && Math.abs(x.y - e.y) < 3 && x.x > e.r).sort((a, b) => a.x - b.x)[0]?.t || '') };
+  const cabs = it.filter(x => /^concepto$/i.test(x.t)); if (!cabs.length) throw new Error('no encuentro la tabla de movimientos (columna «Concepto») en el PDF');
+  const xs = p => { const c = cabs.find(x => x.p === p) || cabs[0], fila = it.filter(x => x.p === c.p && Math.abs(x.y - c.y) < 3); const g = re => fila.find(x => re.test(x.t)); return { conc: c.x, fv: g(/fecha valor/i)?.x ?? 340, imp: g(/importe/i)?.r ?? 490, sal: g(/saldo/i)?.r ?? 560, y: c.y } };
+  const fecha = /^\d{2}\/\d{2}\/\d{4}$/, num = /^-?[\d.]+,\d{2}$/, movs = [];
+  for (let p = 1; p <= doc.numPages; p++) {
+    const X = xs(p), fin = it.find(x => x.p === p && /^saldo$/i.test(x.t) && x.x < X.conc && x.y > X.y + 3)?.y ?? 1e9, its = it.filter(x => x.p === p && x.y > X.y + 3 && x.y < fin - 4).sort((a, b) => a.y - b.y || a.x - b.x); let cur = null;
+    for (const e of its) {
+      if (/^saldo$/i.test(e.t) && e.x < X.conc) { cur = null; break }
+      if (e.x < X.conc - 5 && fecha.test(e.t)) { cur = { f: e.t, c: [], fv: '', imp: '', sal: '', y: e.y }; movs.push(cur); continue }
+      if (!cur) continue;
+      if (num.test(e.t) && e.x > X.fv) { if (Math.abs(e.r - X.sal) < Math.abs(e.r - X.imp)) cur.sal ||= e.t; else cur.imp ||= e.t; continue }
+      if (fecha.test(e.t) && e.x >= X.fv - 10) { cur.fv = e.t; continue }
+      if (e.x >= X.conc - 5 && e.x < X.fv - 2) { let t = e.t; const m = t.match(/(\d{2}\/\d{2}\/\d{4})$/); if (m && !cur.fv) { cur.fv = m[1]; t = t.slice(0, -10).trim() } if (t) cur.c.push(t) }
+    }
+  }
+  if (!movs.length) throw new Error('no he encontrado movimientos en el PDF');
+  const filas = movs.map(m => { const c = m.c.join(' ').replace(/\s+/g, ' ').trim(), tj = (c.match(/\d{4}X{4,}\d{4}|\d{12,19}/i) || [''])[0]; return [m.f, c, m.fv || m.f, aNum(m.imp), m.sal ? aNum(m.sal) : '', tj, ''] });
+  // comprobación de saldos: saldo = saldo del movimiento anterior + importe (el PDF va del más reciente al más antiguo)
+  const malos = []; for (let i = 0; i < filas.length - 1; i++) { const [, c, , imp, s] = filas[i], s2 = filas[i + 1][4]; if (s === '' || s2 === '') continue; if (Math.abs(r2(s2 + imp) - s) > .005 && Math.abs(r2(s2 - imp) - s) > .005) malos.push(`${filas[i][0]} · ${c} · ${eur(imp)}`) }
+  return { filas: [['Consulta de movimientos (PDF)'], ['Cuenta', meta('Cuenta')], ['Titular', meta('Titular')], [], ['F. Operativa', 'Concepto', 'F. Valor', 'Importe', 'Saldo', 'Referencia 1', 'Referencia 2'], ...filas], malos, n: filas.length };
+}
 let EXT = null; // extracto cargado: {tipo:'cuenta'|'tarjeta', movs, u4, titular, cab, filas}
 
 function leerExtracto(filas, nombre) {
@@ -654,12 +715,20 @@ function movsCuenta() {
   return EXT.filas.map((r, k) => { const raw = refs.map(i => (r[i] ?? '').toString().trim()).filter(Boolean).join(' · '); return { k, f: aFecha(r[iF]), i: aNum(r[iI]), c: (r[iC] ?? '').toString().trim(), raw, m: tapar(raw), txt: (r[iC] ?? '') + ' ' + raw } }).filter(m => m.f && !isNaN(m.i) && m.i !== 0);
 }
 VISTAS.conciliar = function () {
-  V(`<div class="card"><h2>Conciliación</h2><p class="aviso" style="margin-top:0">Importa el extracto del Banco Sabadell (Excel o CSV) de la <b>cuenta</b> o de una <b>tarjeta</b>: la app reconoce cuál es. Se comparan los registros sin conciliar por importe (±${CFG.conc.tol} €), fecha de pago (±${CFG.conc.dias} días), proveedor y tarjeta. Las tarjetas de crédito se cuadran con su cargo mensual del día 5.</p>
-  <label class="btn" style="margin-top:6px;color:#fff">Elegir extracto<input type="file" id="iExt" accept=".xls,.xlsx,.csv" class="oculto"></label>
+  V(`<div class="card"><h2>Conciliación</h2><p class="aviso" style="margin-top:0">Importa el extracto del Banco Sabadell de la <b>cuenta</b> (Excel, CSV o el PDF de la banca online) o de una <b>tarjeta</b> (Excel o CSV): la app reconoce cuál es. Se comparan los registros sin conciliar por importe (±${CFG.conc.tol} €), fecha de pago (±${CFG.conc.dias} días), proveedor y tarjeta. Las tarjetas de crédito se cuadran con su cargo mensual del día 5.</p>
+  <label class="btn" style="margin-top:6px;color:#fff">Elegir extracto<input type="file" id="iExt" accept=".xls,.xlsx,.csv,.pdf,application/pdf" class="oculto"></label>
   <div id="cajaMapa"></div></div><div id="resC"></div>`);
   $('iExt').onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
-    try { const wb = XLSX.read(await f.arrayBuffer(), { type: 'array', cellDates: true }); const filas = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' }); EXT = leerExtracto(filas, f.name); mostrarMapa() } catch (er) { toast('No se pudo leer: ' + er.message) }
+    try {
+      if (esPDF(f)) {
+        toast('Leyendo el PDF…'); const P = await pdfAFilas(f); EXT = leerExtracto(P.filas, f.name);
+        if (EXT.tipo !== 'cuenta') throw new Error('el PDF solo se admite para el extracto de la cuenta');
+        if (P.malos.length) await dialogo(`<h2>Revisa el PDF</h2><p>He leído ${P.n} movimientos, pero en ${P.malos.length} el saldo no cuadra con el anterior. Puede que el PDF esté incompleto o que una fila se haya leído mal:</p><ul>${P.malos.map(m => `<li>${esc(m)}</li>`).join('')}</ul><p class="aviso">Puedes seguir, pero revisa esas filas en el banco.</p>`, [{ t: 'Entendido', v: true }]);
+        else toast(`PDF leído: ${P.n} movimientos · saldos comprobados ✓`);
+      } else { const wb = XLSX.read(await f.arrayBuffer(), { type: 'array', cellDates: true }); const filas = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' }); EXT = leerExtracto(filas, f.name) }
+      mostrarMapa();
+    } catch (er) { toast('No se pudo leer: ' + er.message) }
   };
   if (EXT) mostrarMapa();
 };
@@ -717,10 +786,18 @@ function concCuenta() {
   const pend = cand.filter(r => r.estado !== 'conciliado' && !r.personal), pers = cand.filter(r => r.estado !== 'conciliado' && r.personal);
   const usR = new Set(), usM = new Set(), grupos = [], antes = [], manual = [], manR = new Set(), manM = new Set(); let guardadoC = false;
   for (const m of movs) { const rs = REG.filter(r => r.estado === 'conciliado' && r.cbanco && r.cbanco.fecha === m.f && r.cbanco.concepto === m.c && !r.cbanco.via && (Math.abs((r.cbanco.liquidacion ?? r.cbanco.importe) - Math.abs(m.i)) < .005)); if (rs.length) { usM.add(m.k); antes.push({ m, rs }) } }
+  const anul = [];
+  for (const a of movs.filter(m => !usM.has(m.k) && m.i > 0 && /^anul/.test(nT(m.c)))) {
+    const t4 = ((a.txt.match(/X{4,}(\d{4})/i) || [])[1]) || ((a.raw.match(/\d{12,19}/) || [''])[0].slice(-4));
+    const c = movs.filter(m => !usM.has(m.k) && m.i < 0 && Math.abs(m.i + a.i) < .005 && m.f <= a.f && dd(m.f, a.f) <= 60 && (!t4 || m.txt.includes(t4))).sort((x, y) => y.f.localeCompare(x.f))[0];
+    if (!c) continue; usM.add(a.k); usM.add(c.k);
+    anul.push({ a, c, rs: pend.filter(r => r.mov === 'gasto' && Math.abs(r.total - Math.abs(c.i)) <= CFG.conc.tol && dd(r.fp || r.f, c.f) <= CFG.conc.dias + 5) });
+  }
   for (const m of movs.filter(m => !usM.has(m.k) && m.i < 0 && /^tarjeta credito/.test(nT(m.c)))) {
-    const n = (m.raw.match(/\d{12,19}/g) || []).at(-1) || ''; const u4 = n.slice(-4);
-    const ym = mesAnt(m.f.slice(0, 7));
-    const cs = cand.filter(r => r.mov === 'gasto' && r.u4 === u4 && personaEnTexto(r, m.c) && (r.fp || r.f).slice(0, 7) === ym && !r.cbanco?.liquidacion);
+    const n = (m.raw.match(/\d{12,19}/g) || []).at(-1) || ''; let u4 = n.slice(-4);
+    const ym = mesAnt(m.f.slice(0, 7)), credito = r => { const md = MED.find(x => x.id === r.medio || x.u4 === r.u4 && x.tit === r.nombreTit); return !md || !/d[eé]bito|cuenta/i.test(md.tipo || '') };
+    const cs = cand.filter(r => r.mov === 'gasto' && r.u4 && (u4 ? r.u4 === u4 : credito(r)) && personaEnTexto(r, m.c) && (r.fp || r.f).slice(0, 7) === ym && !r.cbanco?.liquidacion);
+    if (!u4 && cs.length) u4 = cs[0].u4;
     if (!cs.length) continue; const suma = r2(cs.reduce((s, r) => s + r.total, 0)); cs.forEach(r => usR.add(r.id)); usM.add(m.k);
     grupos.push({ m, u4, cs, suma, ok: Math.abs(suma - Math.abs(m.i)) <= Math.max(CFG.conc.tol, .05) });
   }
@@ -748,6 +825,7 @@ function concCuenta() {
   ${mal.map(g => `<div class="card"><h3>Liquidación que no cuadra · ···${esc(g.u4)}</h3><div class="aviso">Banco: ${lm(g.m)}</div><p>Justificantes de esa tarjeta del mes anterior: <b>${g.cs.length}</b> por <b>${eur(g.suma)}</b> · <span class="chip mal">${Math.abs(g.m.i) > g.suma ? 'faltan' : 'sobran'} ${eur(Math.abs(r2(Math.abs(g.m.i) - g.suma)))}</span></p><p class="aviso">Importa el extracto de esa tarjeta para ver qué compras no tienen ticket, o empareja el cargo a mano más abajo seleccionando sus compras.</p></div>`).join('')}
   <div class="card"><h3>Pendientes / no encontrados</h3>${sinR.map(r => `<div class="item">${lr(r)}</div>`).join('') || '<p class="aviso">Ninguno.</p>'}</div>
   ${pers.length ? `<div class="card"><h3>Tarjeta personal · pendiente de reintegro</h3>${pers.map(r => `<div class="item">${lr(r)}<div class="l2">${esc(r.nombreTit)}</div></div>`).join('')}</div>` : ''}
+  ${anul.length ? `<div class="card"><h3>Compras anuladas (${anul.length})</h3><p class="aviso" style="margin-top:0">Compra y anulación del mismo importe: se concilian entre sí, sin registro.</p>${anul.map(x => `<div class="item"><div class="l1"><span>${esc(tapar(x.c.c))}</span><span class="imp">${eur(x.c.i)}</span></div><div class="l2">Compra ${fF(x.c.f)} · anulada ${fF(x.a.f)} (+${eur(x.a.i)}) <span class="chip ok">Compra anulada</span></div>${x.rs.length ? `<div class="l2" style="color:var(--rojo)">⚠ Hay ${x.rs.length === 1 ? 'un registro' : x.rs.length + ' registros'} que podría${x.rs.length === 1 ? '' : 'n'} ser esta compra: ${x.rs.map(r => `${esc(r.marca || r.prov)} (${fF(r.f)}, ${eur(r.total)})`).join(', ')}. Como se anuló, bórralo o anota su devolución.</div>` : ''}</div>`).join('')}</div>` : ''}
   <div class="card"><h3>Movimientos del banco sin justificante</h3>${sinM.map(m => `<div class="item">${lm(m)}</div>`).join('') || '<p class="aviso">Ninguno.</p>'}</div>
   ${antes.length ? `<div class="card"><h3>Ya conciliados anteriormente (${antes.length})</h3><p class="aviso" style="margin-top:0">Movimientos de este extracto que ya se conciliaron en otra ocasión.</p></div>` : ''}
   <div class="card"><h3>Informe de la conciliación</h3><p class="aviso" style="margin-top:0">Conciliados, registros sin conciliar y movimientos del banco sin justificante, en PDF, HTML o Excel. Se genera solo al guardar; también puedes verlo antes.</p><button class="btn sec" id="bInfC" style="width:100%">Ver informe${pares.length + ok.length ? ' (propuesta sin guardar)' : ''}</button><div id="infCaja"></div></div>
@@ -771,6 +849,7 @@ function concCuenta() {
     sinM.filter(m => !manM.has(m.k)).forEach(m => F3.push([fF(m.f), m.c, m.m || '', 'Sin registro en la app', m.i]));
     manual.forEach(({ rs, m }) => rs.forEach(r => F1.push([fF(r.fp || r.f), prov(r), r.conc, actN(r.act), fF(m.f), m.c, `Emparejado a mano por ${usuario.nombre}${rs.length > 1 ? ` (${rs.length} registros = ${eur(Math.abs(m.i))})` : ''}`, rs.length > 1 ? sg(r) : m.i])));
     pers.forEach(r => F4.push([fF(r.fp || r.f), prov(r), r.conc, actN(r.act), r.nombreTit || '', -r.total]));
+    const F6 = anul.map(x => [fF(x.c.f), tapar(x.c.c), fF(x.a.f), x.rs.length ? 'Revisar: hay un registro de este importe' : '', x.c.i]);
     antes.forEach(a => F5.push([fF(a.m.f), a.m.c, a.rs.map(prov).join(', '), a.rs[0].cbanco?.por ? `${a.rs[0].cbanco.por} · ${a.rs[0].cbanco.en ? fF(a.rs[0].cbanco.en.slice(0, 10)) : ''}` : '', a.m.i]));
     const nom = `Conciliación ${EXT.nombre.replace(/\.[^.]+$/, '')} ${fF(desde)}-${fF(hasta)}`;
     const html = `${cab('Informe de conciliación bancaria', `Banco Sabadell · ${EXT.nombre} · del ${fF(desde)} al ${fF(hasta)}`)}
@@ -780,6 +859,7 @@ function concCuenta() {
     <h3>2. Registros de la app no conciliados</h3>${tablaInf('Registros sin conciliar', ['Fecha', 'Proveedor', 'Concepto', 'Actividad', 'Tarjeta', 'Motivo', 'Importe'], F2)}
     <h3>3. Movimientos del extracto no conciliados</h3>${tablaInf('Banco sin conciliar', ['Fecha', 'Concepto', 'Referencia', 'Motivo', 'Importe'], F3)}
     ${F4.length ? `<h3>4. Tarjeta personal · pendiente de reintegro</h3>${tablaInf('Reintegros', ['Fecha', 'Proveedor', 'Concepto', 'Actividad', 'Titular', 'Importe'], F4)}` : ''}
+    ${F6.length ? `<h3>Compras anuladas</h3>${tablaInf('Compras anuladas', ['Fecha compra', 'Concepto', 'Fecha anulación', 'Aviso', 'Importe'], F6, false)}` : ''}
     ${F5.length ? `<h3>${F4.length ? 5 : 4}. Ya conciliados anteriormente</h3>${tablaInf('Ya conciliados', ['Fecha', 'Concepto banco', 'Registro(s)', 'Conciliado por', 'Importe'], F5)}` : ''}`;
     mostrarInforme($('infCaja'), nom, html);
   };
@@ -845,7 +925,7 @@ function concTarjeta() {
 // ============================================================
 //  INFORMES
 // ============================================================
-const INF = [['conc', 'Comparativa Sabadell vs. relación de gastos', 'Encontrados y no encontrados'], ['rpmd', 'Relación de gastos · PMD', 'Temporada PMD (septiembre–agosto)'], ['rgv', 'Relación de gastos · Gobierno Vasco', 'Anexo II · año natural'], ['bpmd', 'Balance ingresos y gastos · PMD', 'Base, IVA y total por partida'], ['bgv', 'Balance · Gobierno Vasco', 'Anexo I · presupuestado, realizado y justificado'], ['bkir', 'Balance · Kirolgi', 'Bilingüe euskera / castellano'], ['res', 'Resumen detallado de gastos', 'Realizado, presupuesto y seguimiento'], ['vis', 'Informe económico de temporada', 'Gráficas para junta y asamblea']];
+const INF = [['regs', 'Informe de registros', 'Todos los registros con filtros y por miembro · PDF, Excel y CSV'], ['conc', 'Comparativa Sabadell vs. relación de gastos', 'Encontrados y no encontrados'], ['rpmd', 'Relación de gastos · PMD', 'Temporada PMD (septiembre–agosto)'], ['rgv', 'Relación de gastos · Gobierno Vasco', 'Anexo II · año natural'], ['bpmd', 'Balance ingresos y gastos · PMD', 'Base, IVA y total por partida'], ['bgv', 'Balance · Gobierno Vasco', 'Anexo I · presupuestado, realizado y justificado'], ['bkir', 'Balance · Kirolgi', 'Bilingüe euskera / castellano'], ['res', 'Resumen detallado de gastos', 'Realizado, presupuesto y seguimiento'], ['vis', 'Informe económico de temporada', 'Gráficas para junta y asamblea']];
 let resModo = 'seguimiento', GVS = null;
 const gastos = f => REG.filter(r => r.mov === 'gasto' && f(r)), ingresos = f => REG.filter(r => r.mov === 'ingreso' && f(r));
 const deTemp = r => tempDe(r.f) === temp;
@@ -854,6 +934,7 @@ VISTAS.informes = function () {
     V(`<div class="card"><h2>Extracciones</h2><p class="aviso" style="margin-top:0">Todas se descargan en PDF y en Excel. Temporada seleccionada: <b>${temp}</b>.</p><div class="exp">${INF.map(([k, t, s]) => `<div class="item click" data-inf="${k}"><b>${t}</b><div class="l2">${s}</div></div>`).join('')}</div></div>`);
     document.querySelectorAll('[data-inf]').forEach(x => x.onclick = async () => { infSel = x.dataset.inf; if (infSel === 'rgv' || infSel === 'bgv') { if (!await prepararGV(infSel === 'bgv')) { infSel = null; return } } VISTAS.informes() }); return
   }
+  if (infSel === 'regs') return vistaInfRegs();
   const F = { conc: iConc, rpmd: iRPMD, rgv: iRGV, bpmd: iBPMD, bgv: iBGV, bkir: iBKIR, res: iRES, vis: iVIS }[infSel]; const html = F();
   const nombre = INF.find(x => x[0] === infSel)[1] + ' ' + (infSel === 'rgv' || infSel === 'bgv' ? GVS.anio : temp);
   V(`<button class="btn sec peq" id="bVol" style="margin-bottom:10px">‹ Extracciones</button>${zoomUI(html, botonesExp())}`);
@@ -862,6 +943,63 @@ VISTAS.informes = function () {
   document.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { resModo = b.dataset.rm; VISTAS.informes() });
   if ($('bGVd')) $('bGVd').onclick = async () => { if (await prepararGV(true, true)) VISTAS.informes() };
 };
+// ===== Informe de registros =====
+const FI = { act: '', est: '', tipo: '', q: '', desde: '', hasta: '', conc: '', med: '', doc: '', por: '' };
+const descFiltros = F => [F.por && 'Registrado por ' + colorM(F.por).nombre, F.act && actN(F.act), F.tipo && (F.tipo === 'gasto' ? 'Gastos' : 'Ingresos'), F.est && { pendiente: 'Sin conciliar', conciliado: 'Conciliados', personal: 'Tarjeta personal' }[F.est], F.desde && 'desde ' + fF(F.desde), F.hasta && 'hasta ' + fF(F.hasta), F.conc, F.med && (F.med === '-' ? 'Sin tarjeta ni cuenta' : '···' + F.med), F.doc && (F.doc === 'si' ? 'Con foto o PDF' : 'Sin foto ni PDF'), F.q && `«${F.q}»`].filter(Boolean).join(' · ') || 'Todos los registros';
+const estTxt = r => ({ conciliado: 'Conciliado', personal: 'Tarjeta personal', pendiente: 'Sin conciliar' })[estadoR(r)];
+// columnas completas (Excel y CSV), en el orden del formulario
+const COLS_R = [['Gasto/Ingreso', r => r.mov === 'ingreso' ? 'Ingreso' : 'Gasto'], ['Actividad', r => actN(r.act)], ['Justificante', r => r.just || ''], ['Concepto', r => r.conc], ['Tipo', r => r.tipo || ''], ['Nº factura', r => r.num || ''], ['Fecha factura', r => r.f, 'f'], ['Proveedor', r => r.prov || ''], ['Nombre comercial', r => r.marca || ''], ['CIF/NIF', r => r.cif || ''], ['Fecha pago', r => r.fp || r.f, 'f'], ['Base imponible', r => r.base ?? '', 'n'], ['IVA (€)', r => r.ivaC ?? '', 'n'], ['Moneda', r => r.moneda || 'EUR'], ['Total', r => r.total, 'n'], ['Tarjeta/cuenta', r => r.u4 ? '···' + r.u4 : ''], ['Titular', r => r.nombreTit || ''], ['Estado', estTxt], ['Registrado por', r => r.por?.nombre || 'Sin indicar', 'm'], ['Fecha de registro', r => (r.en || '').slice(0, 10), 'f'], ['Foto/PDF', r => tieneDoc(r) ? (r.esPdf ? 'PDF' : 'Foto') : 'No']];
+function htmlInfRegs(l) {
+  const rm = resumenM(l), g = rm.reduce((s, m) => s + m.g, 0), i = rm.reduce((s, m) => s + m.i, 0);
+  return `<div class="rep">${cab('Informe de registros', `Temporada ${temp} · ${descFiltros(FI)}`)}
+  <div class="kpis"><div><b>${l.length}</b><small>Registros</small></div><div><b>${eur(g)}</b><small>Gastos</small></div><div><b>${eur(i)}</b><small>Ingresos</small></div><div><b>${rm.length}</b><small>Miembros</small></div></div>
+  <table data-hoja="Registros"><tr><th>Fecha</th><th>Tipo</th><th>Proveedor</th><th>Concepto</th><th>Actividad</th><th>Tarjeta/cuenta</th><th>Estado</th><th>Registrado por</th><th class="n">Importe</th></tr>
+  ${l.map(r => { const m = colorM(r.por?.uid); return `<tr style="background:${m.bg}"><td>${fF(r.f)}</td><td>${r.mov === 'ingreso' ? 'Ingreso' : 'Gasto'}</td><td>${esc(r.marca || r.prov)}</td><td>${esc(r.conc)}</td><td>${esc(actN(r.act))}</td><td>${r.u4 ? '···' + esc(r.u4) : ''}</td><td>${estTxt(r)}</td><td style="background:${m.c};color:#fff;font-weight:700">${esc(r.por?.nombre || m.nombre)}</td>${tdn(r.mov === 'ingreso' ? r.total : -r.total)}</tr>` }).join('')}
+  <tr class="tot"><td colspan="8">Resultado (${l.length})</td>${tdn(r2(i - g))}</tr></table>
+  <h3>Resumen por miembro</h3><table data-hoja="Por miembro"><tr><th>Miembro</th><th class="n">Registros</th><th class="n">Gastos</th><th class="n">Ingresos</th></tr>${rm.map(m => `<tr><td><span class="punto" style="background:${m.c}"></span>${esc(m.nombre)}</td><td class="n">${m.n}</td>${tdn(m.g)}${tdn(m.i)}</tr>`).join('')}</table>
+  <p class="aviso">Generado el ${new Date().toLocaleString('es-ES')} por ${esc(usuario.nombre)}.</p></div>`;
+}
+const serialF = f => f ? (Date.UTC(+f.slice(0, 4), +f.slice(5, 7) - 1, +f.slice(8, 10)) - Date.UTC(1899, 11, 30)) / 864e5 : '';
+async function excelRegs(l, nombre) {
+  const viejo = window.XLSX; await cargarJS('https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js'); const XS = window.XLSX; window.XLSX = viejo || XS;
+  const borde = { top: { style: 'thin', color: { rgb: 'D9DEE8' } }, bottom: { style: 'thin', color: { rgb: 'D9DEE8' } } }, hx = c => c.replace('#', '').toUpperCase();
+  const cabS = { font: { bold: true, color: { rgb: 'FFFFFF' } }, fill: { fgColor: { rgb: '1F4E9C' } }, alignment: { vertical: 'center', wrapText: true }, border: borde };
+  const ws = {}, put = (r, c, cell) => { ws[XS.utils.encode_cell({ r, c })] = cell };
+  put(0, 0, { t: 's', v: `${CLUB.nombre} · Informe de registros · Temporada ${temp}`, s: { font: { bold: true, sz: 14, color: { rgb: '1F4E9C' } } } });
+  put(1, 0, { t: 's', v: descFiltros(FI), s: { font: { italic: true, color: { rgb: '667085' } } } });
+  COLS_R.forEach(([t], c) => put(3, c, { t: 's', v: t, s: cabS }));
+  l.forEach((r, k) => { const m = colorM(r.por?.uid), fila = { fill: { fgColor: { rgb: hx(m.bg) } }, border: borde }; COLS_R.forEach(([, fn, ty], c) => { const v = fn(r); let cell;
+    if (ty === 'm') cell = { t: 's', v, s: { fill: { fgColor: { rgb: hx(m.c) } }, font: { bold: true, color: { rgb: 'FFFFFF' } }, border: borde } };
+    else if (ty === 'f' && v) cell = { t: 'n', v: serialF(v), z: 'dd/mm/yyyy', s: fila };
+    else if (ty === 'n' && v !== '') cell = { t: 'n', v: (r.mov === 'gasto' && c === 14 ? -1 : 1) * v, z: '#,##0.00', s: fila };
+    else cell = { t: 's', v: String(v ?? ''), s: fila };
+    put(4 + k, c, cell) }) });
+  ws['!ref'] = XS.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: 4 + l.length, c: COLS_R.length - 1 } });
+  ws['!cols'] = COLS_R.map(([t]) => ({ wch: { 'Actividad': 30, 'Proveedor': 28, 'Concepto': 20, 'Nombre comercial': 20, 'Registrado por': 22, 'Tipo': 18 }[t] || 13 }));
+  ws['!autofilter'] = { ref: XS.utils.encode_range({ s: { r: 3, c: 0 }, e: { r: 3 + l.length, c: COLS_R.length - 1 } }) };
+  const rm = resumenM(l), w2 = {}, p2 = (r, c, cell) => { w2[XS.utils.encode_cell({ r, c })] = cell };
+  ['Miembro', 'Registros', 'Gastos', 'Ingresos'].forEach((t, c) => p2(0, c, { t: 's', v: t, s: cabS }));
+  rm.forEach((m, k) => { p2(k + 1, 0, { t: 's', v: m.nombre, s: { fill: { fgColor: { rgb: hx(m.c) } }, font: { bold: true, color: { rgb: 'FFFFFF' } } } }); p2(k + 1, 1, { t: 'n', v: m.n }); p2(k + 1, 2, { t: 'n', v: m.g, z: '#,##0.00' }); p2(k + 1, 3, { t: 'n', v: m.i, z: '#,##0.00' }) });
+  w2['!ref'] = XS.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: Math.max(1, rm.length), c: 3 } }); w2['!cols'] = [{ wch: 28 }, { wch: 11 }, { wch: 13 }, { wch: 13 }];
+  const wb = XS.utils.book_new(); XS.utils.book_append_sheet(wb, ws, 'Registros'); XS.utils.book_append_sheet(wb, w2, 'Por miembro');
+  XS.writeFile(wb, nombre.replace(/[^\w\- ]+/g, '_') + '.xlsx');
+}
+function csvRegs(l, nombre) {
+  const q = v => { const s = String(v ?? ''); return /[;"\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s };
+  const val = (r, fn, ty, c) => { const v = fn(r); if (ty === 'f') return v ? fF(v) : ''; if (ty === 'n' && v !== '') return ((r.mov === 'gasto' && c === 14 ? -1 : 1) * v).toFixed(2).replace('.', ','); return v };
+  const txt = '\ufeff' + [COLS_R.map(c => q(c[0])).join(';'), ...l.map(r => COLS_R.map(([, fn, ty], c) => q(val(r, fn, ty, c))).join(';'))].join('\r\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'text/csv;charset=utf-8' })); a.download = nombre.replace(/[^\w\- ]+/g, '_') + '.csv'; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove() }, 2000);
+}
+function vistaInfRegs() {
+  const l = filtrarRegs(FI).sort((a, b) => a.f.localeCompare(b.f)), nombre = `Informe de registros ${temp}${FI.por ? ' ' + colorM(FI.por).nombre : ''}`;
+  V(`<button class="btn sec peq" id="bVol" style="margin-bottom:10px">‹ Extracciones</button><div class="card"><h3 style="margin-top:0">Filtros del informe</h3>${filtrosHTML(FI, 'fi_')}</div>
+  ${zoomUI(htmlInfRegs(l), '<button class="btn peq" id="bRPDF">PDF</button><button class="btn peq verde" id="bRXLS">Excel</button><button class="btn peq sec" id="bRCSV">CSV</button>')}`);
+  initZoom('inf_regs'); enlazarFiltros(FI, 'fi_', vistaInfRegs);
+  $('bVol').onclick = () => { infSel = null; VISTAS.informes() };
+  $('bRPDF').onclick = () => exportarPDF(nombre, true);
+  $('bRXLS').onclick = async () => { if (!l.length) return toast('No hay registros con esos filtros'); try { await excelRegs(l, nombre) } catch (e) { toast('No se pudo crear el Excel: ' + e.message) } };
+  $('bRCSV').onclick = () => l.length ? csvRegs(l, nombre) : toast('No hay registros con esos filtros');
+}
 async function prepararGV(balance, mantener) {
   const anios = [...new Set(ACT.map(a => a.ini.slice(0, 4)))].sort().reverse(); const anio0 = mantener && GVS ? GVS.anio : (anios.includes(HOY.slice(0, 4)) ? HOY.slice(0, 4) : anios[0] || HOY.slice(0, 4));
   const pinta = an => ACT.filter(a => !a.fija && a.ini.startsWith(an)).map(a => `<label class="par" style="margin:0 0 6px;font-weight:400;color:var(--ink)"><input type="checkbox" data-gva="${a.id}" ${(GVS?.ids || []).includes(a.id) || (!GVS && a.pais !== 'España') ? 'checked' : ''}><div><b>${esc(a.nombre)}</b><div class="l2">${fF(a.ini)} · ${esc(a.lugar)} (${esc(a.pais)})</div></div></label>`).join('') || '<p class="aviso">No hay actividades ese año.</p>';
