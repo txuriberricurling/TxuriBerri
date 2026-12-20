@@ -35,6 +35,14 @@ const ISO = 'ES AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF B
 const PAISES = (() => { let dn; try { dn = new Intl.DisplayNames(['es'], { type: 'region' }) } catch { } const l = ISO.map(c => { try { return dn ? dn.of(c) : c } catch { return c } }); const [es, ...r] = l; return [es, ...r.sort((a, b) => a.localeCompare(b, 'es'))] })();
 const selPais = (id, v) => `<select id="${id}">${PAISES.map(p => opt(p, p, p === (v || 'España'))).join('')}</select>`;
 const MODS = ['Masculino', 'Femenino', 'Dobles mixto', 'Mixto'];
+// modalidad: una actividad puede tener varias (se guarda como lista; las antiguas tienen una sola)
+const modsDe = a => { const m = a?.mod; return (Array.isArray(m) ? m : m ? [m] : []).filter(x => MODS.includes(x)) };
+const modTxt = a => { const m = modsDe(a); return !m.length ? '—' : m.length === MODS.length ? 'Todas las modalidades' : MODS.filter(x => m.includes(x)).join(' · ') };
+const tieneMod = (a, m) => modsDe(a).includes(m);
+const modsHTML = (id, sel, ro) => `<div class="mods" id="${id}">${MODS.map(m => `<label class="modck"><input type="checkbox" value="${m}" ${sel.includes(m) ? 'checked' : ''} ${ro ? 'disabled' : ''}> ${m}</label>`).join('')}<button type="button" class="btn sec peq" data-todas="${id}" ${ro ? 'disabled' : ''}>Todas</button></div>`;
+const leerMods = id => [...document.querySelectorAll(`#${id} input:checked`)].map(x => x.value);
+document.addEventListener('click', e => { const b = e.target.closest('[data-todas]'); if (!b) return; const cs = [...document.querySelectorAll(`#${b.dataset.todas} input`)], todas = cs.every(c => c.checked); cs.forEach(c => { c.checked = !todas; c.dispatchEvent(new Event('change', { bubbles: true })) }) });
+document.head.insertAdjacentHTML('beforeend', '<style>.mods{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.modck{display:inline-flex;align-items:center;gap:5px;border:1.5px solid var(--borde,#dfe5ee);border-radius:999px;padding:5px 10px;margin:0;font-weight:600;font-size:14px;cursor:pointer;color:inherit}.modck:has(input:checked){border-color:var(--azt,#1f4e9c);background:var(--tenue,#e7eef9)}.modck input{width:auto;margin:0}</style>');
 
 // ===== adelantos de jugadores =====
 const NI = 'No incluir', C_ADEL = 'Adelantos de jugadores', C_DEV = 'Devolución de adelantos';
@@ -570,12 +578,13 @@ VISTAS.nuevo = function () {
 let actEd = null;
 const formActHTML = (a = {}) => `<label for="aN">Nombre</label><input id="aN" value="${esc(a.nombre)}" placeholder="Campeonato de España femenino">
   <div class="g2"><div><label for="aT">Tipo</label><select id="aT">${opt('competicion', 'Competición (campeonato o torneo)', a.tipo !== 'otros')}${opt('otros', 'Otros (concentración o entrenamiento)', a.tipo === 'otros')}</select></div><div><label for="aC">Categoría</label><select id="aC">${CFG.categorias.map(c => opt(c, c, c === a.cat)).join('')}</select></div>
-  <div><label for="aM">Modalidad</label><select id="aM">${MODS.map(m => opt(m, m, m === a.mod)).join('')}</select></div><div><label for="aR">Representación</label><select id="aR">${['Club', 'Selección española'].map(x => opt(x, x, x === a.rep)).join('')}</select></div>
+  <div style="grid-column:1/-1"><label>Modalidad (una o varias)</label>${modsHTML('aM', modsDe(a))}</div><div><label for="aR">Representación</label><select id="aR">${['Club', 'Selección española'].map(x => opt(x, x, x === a.rep)).join('')}</select></div>
   <div><label for="aL">Lugar</label><input id="aL" value="${esc(a.lugar === '—' ? '' : a.lugar)}" placeholder="Jaca"></div><div><label for="aP">País</label>${selPais('aP', a.pais)}</div>
   <div><label for="aI">Fecha inicio</label><input id="aI" type="date" value="${a.ini || ''}"></div><div><label for="aF">Fecha fin</label><input id="aF" type="date" value="${a.fin || ''}"></div></div>`;
 async function guardarFormAct(a = {}) {
   const n = $('aN').value.trim(); if (!n) { toast('Escribe el nombre'); return null } const ini = $('aI').value; if (!ini) { toast('Falta la fecha de inicio'); return null } if (!abierta(tempDe(ini))) { toast('Esa fecha es de una temporada cerrada'); return null }
-  const o = { ...(a.id ? a : { id: nid(), mem: { equipos: [], asis: [], staff: [], fotos: [] }, creado: new Date().toISOString(), por: usuario.nombre }), nombre: n, tipo: $('aT').value, cat: $('aC').value, mod: $('aM').value, rep: $('aR').value, lugar: $('aL').value.trim() || '—', pais: $('aP').value, ini, fin: $('aF').value && $('aF').value >= ini ? $('aF').value : ini };
+  if (!leerMods('aM').length) { toast('Elige al menos una modalidad'); return null }
+  const o = { ...(a.id ? a : { id: nid(), mem: { equipos: [], asis: [], staff: [], fotos: [] }, creado: new Date().toISOString(), por: usuario.nombre }), nombre: n, tipo: $('aT').value, cat: $('aC').value, mod: leerMods('aM'), rep: $('aR').value, lugar: $('aL').value.trim() || '—', pais: $('aP').value, ini, fin: $('aF').value && $('aF').value >= ini ? $('aF').value : ini };
   try { await guardarAct(o); const k = ACT.findIndex(x => x.id === o.id); if (k >= 0) ACT[k] = o; else ACT.push(o); toast(a.id ? 'Actividad actualizada' : 'Actividad creada'); return o } catch (e) { fallo(e); return null }
 }
 async function borrarActividadFlujo(a) {
@@ -602,7 +611,7 @@ VISTAS.actividades = function () {
     const rs = REG.filter(r => r.act === a.id && r.mov === 'gasto'); const g = rs.reduce((s, r) => s + r.total, 0); const p = Object.values(PRES[a.id] || {}).reduce((s, v) => s + (+v || 0), 0);
     return `<div class="item ${a.fija || ro ? '' : 'click'}" data-ae="${a.id}"><div class="l1"><span>${esc(a.nombre)} ${a.fija ? '<span class="chip inf">Fija</span>' : ''}</span><span class="imp">${eur(g)}</span></div>
     <div class="l2">${esc(a.lugar)}${a.lugar !== '—' ? ' (' + esc(a.pais) + ')' : ''} · ${fF(a.ini)}${a.fin !== a.ini ? ' – ' + fF(a.fin) : ''} · ${rs.length} gasto(s)${p ? ` · presupuesto ${eur(p)}` : ''}</div>
-    ${a.fija ? '' : `<div class="l2"><span class="chip inf">${a.tipo === 'otros' ? 'Otros' : 'Competición'}</span> <span class="chip inf">${esc(a.mod)}</span> <span class="chip ${a.rep === 'Selección española' ? 'mal' : 'inf'}">${esc(a.rep)}</span> ${completa(a) ? '<span class="chip ok">✓ Memoria</span>' : '<span class="chip mal">✗ Memoria</span>'}</div>`}
+    ${a.fija ? '' : `<div class="l2"><span class="chip inf">${a.tipo === 'otros' ? 'Otros' : 'Competición'}</span> <span class="chip inf">${esc(modTxt(a))}</span> <span class="chip ${a.rep === 'Selección española' ? 'mal' : 'inf'}">${esc(a.rep)}</span> ${completa(a) ? '<span class="chip ok">✓ Memoria</span>' : '<span class="chip mal">✗ Memoria</span>'}</div>`}
     ${p ? `<div class="stack" style="margin-top:6px"><span style="width:${Math.min(100, g / p * 100)}%;background:${g > p ? 'var(--rojo)' : g > p * .85 ? 'var(--ambar)' : 'var(--verde)'}"></span></div>` : ''}</div>`
   }).join('')}`);
   document.querySelectorAll('.item.click[data-ae]').forEach(x => x.onclick = () => { actEd = ACT.find(a => a.id === x.dataset.ae); VISTAS.actividades(); window.scrollTo(0, 0) });
@@ -1096,7 +1105,7 @@ VISTAS.mact = function () {
   const as = actsT().filter(a => !a.fija).sort((a, b) => a.ini.localeCompare(b.ini)); const ok = as.filter(completa).length;
   V(`<div class="kpis"><div><b class="estado-ok">${ok}</b><small>✓ Completadas</small></div><div><b class="estado-no">${as.length - ok}</b><small>✗ Sin completar</small></div></div>
   <div class="card"><h2>Actividades de la temporada ${temp}</h2><p class="aviso" style="margin-top:0">Pulsa una actividad para rellenar sus datos de memoria. Las actividades se crean en Gestión › Actividades.</p>
-  ${as.map(a => `<div class="item click" data-am="${a.id}"><div class="l1"><span>${completa(a) ? '<span class="estado-ok">✓</span>' : '<span class="estado-no">✗</span>'} ${esc(a.nombre)}</span><span class="chip ${a.tipo === 'otros' ? 'inf' : 'pend'}">${a.tipo === 'otros' ? 'Otros' : 'Competición'}</span></div><div class="l2">${fF(a.ini)} · ${esc(a.lugar)} (${esc(a.pais)}) · ${esc(a.mod)} · ${esc(a.rep)}</div></div>`).join('') || '<p class="aviso">No hay actividades en esta temporada.</p>'}</div>`);
+  ${as.map(a => `<div class="item click" data-am="${a.id}"><div class="l1"><span>${completa(a) ? '<span class="estado-ok">✓</span>' : '<span class="estado-no">✗</span>'} ${esc(a.nombre)}</span><span class="chip ${a.tipo === 'otros' ? 'inf' : 'pend'}">${a.tipo === 'otros' ? 'Otros' : 'Competición'}</span></div><div class="l2">${fF(a.ini)} · ${esc(a.lugar)} (${esc(a.pais)}) · ${esc(modTxt(a))} · ${esc(a.rep)}</div></div>`).join('') || '<p class="aviso">No hay actividades en esta temporada.</p>'}</div>`);
   document.querySelectorAll('[data-am]').forEach(x => x.onclick = () => { actMem = x.dataset.am; VISTAS.mact(); window.scrollTo(0, 0) });
 };
 async function editorMem() {
@@ -1114,14 +1123,14 @@ async function editorMem() {
   V(`<button class="btn sec peq" id="bVM" style="margin-bottom:10px">‹ Actividades</button>
   <div class="card"><h2>${completa(a) ? '<span class="estado-ok">✓</span>' : '<span class="estado-no">✗</span>'} ${esc(a.nombre)}</h2>
   <p class="aviso" style="margin-top:0">${fF(a.ini)}${a.fin !== a.ini ? ' – ' + fF(a.fin) : ''} · ${esc(a.lugar)} (${esc(a.pais)}) · ${esc(a.rep)} · ${esc(a.cat)}</p>
-  <div class="g2"><div><label for="mmMod">Modalidad</label><select id="mmMod" ${ro ? 'disabled' : ''}>${MODS.map(x => opt(x, x, x === a.mod)).join('')}</select></div><div><label for="mmTipo">Tipo</label><select id="mmTipo" ${ro ? 'disabled' : ''}>${opt('competicion', 'Competición', a.tipo !== 'otros')}${opt('otros', 'Otros (concentración/entrenamiento)', a.tipo === 'otros')}</select></div></div>
+  <div class="g2"><div><label for="mmMod">Modalidad</label>${modsHTML('mmMod', modsDe(a), ro)}</div><div><label for="mmTipo">Tipo</label><select id="mmTipo" ${ro ? 'disabled' : ''}>${opt('competicion', 'Competición', a.tipo !== 'otros')}${opt('otros', 'Otros (concentración/entrenamiento)', a.tipo === 'otros')}</select></div></div>
   ${a.tipo === 'competicion' ? `<h3>Equipos participantes</h3><div id="eqs">${m.equipos.map(eqH).join('')}</div>${ro ? '' : '<button class="btn sec peq" id="bAddEq">+ Añadir equipo</button>'}` : `<h3>Jugadores que asistieron</h3>${chk(jug, m.asis, 'asis')}`}
   <h3>Técnicos y delegados que acudieron</h3>${stf.length ? chk(stf, m.staff, 'staff') : '<p class="aviso">No hay técnicos ni delegados en la plantilla.</p>'}
   <h3>Fotos (mínimo 1, máximo 4)</h3><div class="fotos">${m.fotos.map((id, k) => `<div>${FOTOS[id] ? `<img src="${FOTOS[id]}" alt="Foto ${k + 1}" data-zoomimg="">` : '<div class="aviso">Cargando…</div>'}${ro ? '' : `<button data-qf="${k}" aria-label="Quitar foto">✕</button>`}</div>`).join('')}</div>
   ${m.fotos.length < 4 && !ro ? '<label class="btn sec peq" style="margin:8px 0 0;color:var(--azt)">Añadir foto<input type="file" accept="image/*" id="iFA" class="oculto"></label>' : ''}${m.fotos.length ? '' : '<p class="aviso estado-no">Falta al menos una foto</p>'}
   <div class="botones">${ro ? '' : '<button class="btn" id="bGM">Guardar</button>'}</div>${ro ? '<p class="aviso">Temporada cerrada: solo consulta.</p>' : ''}</div>`);
   const leer = () => {
-    a.mod = $('mmMod').value; a.tipo = $('mmTipo').value;
+    a.mod = leerMods('mmMod'); a.tipo = $('mmTipo').value;
     if ($('eqs')) m.equipos = [...document.querySelectorAll('[data-eq]')].map(d => { const i = d.dataset.eq; const v = f => d.querySelector(`[data-f="${f}"]`).value; const partidos = [...d.querySelectorAll('[data-pt]')].map(x => ({ rival: x.querySelector('[data-pf="rival"]').value.trim(), pais: x.querySelector('[data-pf="pais"]').value, res: x.querySelector('[data-pf="res"]').value.trim() })); const e = { nombre: v('nombre').trim(), puesto: v('puesto').trim(), w: v('w') === '' ? '' : +v('w'), l: v('l') === '' ? '' : +v('l'), jug: [...d.querySelectorAll(`input[name="j${i}"]:checked`)].map(x => x.value), partidos }; const x = wlDe(e); e.w = x.w; e.l = x.l; return e });
     if (document.querySelector('input[name="asis"]')) m.asis = [...document.querySelectorAll('input[name="asis"]:checked')].map(x => x.value);
     m.staff = [...document.querySelectorAll('input[name="staff"]:checked')].map(x => x.value);
@@ -1155,7 +1164,7 @@ VISTAS.plantilla = function () {
 
 // ----- crear memoria -----
 const MF = { tipo: 'deportiva', per: 'temp', val: '', cat: '', ori: '', mod: '', rep: '', sinEv: true, sel: null };
-function actsFiltro() { return ACT.filter(a => !a.fija && (MF.per === 'temp' ? tempDe(a.ini) === MF.val : a.ini.startsWith(MF.val)) && (!MF.cat || a.cat === MF.cat) && (!MF.ori || (MF.ori === 'España') === (a.pais === 'España')) && (!MF.mod || a.mod === MF.mod) && (!MF.rep || a.rep === MF.rep)).sort((a, b) => a.ini.localeCompare(b.ini)) }
+function actsFiltro() { return ACT.filter(a => !a.fija && (MF.per === 'temp' ? tempDe(a.ini) === MF.val : a.ini.startsWith(MF.val)) && (!MF.cat || a.cat === MF.cat) && (!MF.ori || (MF.ori === 'España') === (a.pais === 'España')) && (!MF.mod || tieneMod(a, MF.mod)) && (!MF.rep || a.rep === MF.rep)).sort((a, b) => a.ini.localeCompare(b.ini)) }
 VISTAS.crear = function () {
   const vals = MF.per === 'temp' ? tempsLista() : [...new Set([HOY.slice(0, 4), ...ACT.map(a => a.ini.slice(0, 4))])].sort().reverse(); if (!vals.includes(MF.val)) MF.val = MF.per === 'temp' ? temp : vals[0];
   const as = actsFiltro(); if (!MF.sel) MF.sel = new Set(as.map(a => a.id));
@@ -1168,7 +1177,7 @@ VISTAS.crear = function () {
   <div><label for="mRep">Representación</label><select id="mRep">${[['', 'Todas'], ['Club', 'Club'], ['Selección española', 'Selección española']].map(([v, t]) => opt(v, t, v === MF.rep)).join('')}</select></div></div>
   ${MF.tipo === 'economica' ? `<div class="chk" style="margin-top:10px"><label><input type="checkbox" id="mSE" ${MF.sinEv ? 'checked' : ''}>Incluir «Gastos sin evento» (licencias, comisiones…)</label></div>` : ''}
   <h3>Actividades (${as.length}) <button class="btn sec peq" id="mTodas">Todas</button> <button class="btn sec peq" id="mNing">Ninguna</button></h3>
-  ${as.map(a => `<label class="par" style="font-weight:400;color:var(--ink);margin:0 0 6px"><input type="checkbox" data-sel="${a.id}" ${MF.sel.has(a.id) ? 'checked' : ''}><div><b>${completa(a) ? '<span class="estado-ok">✓</span>' : '<span class="estado-no">✗</span>'} ${esc(a.nombre)}</b><div class="l2">${fF(a.ini)} · ${esc(a.lugar)} (${esc(a.pais)}) · ${esc(a.mod)} · ${esc(a.rep)}</div></div></label>`).join('') || '<p class="aviso">Ninguna actividad con estos filtros.</p>'}
+  ${as.map(a => `<label class="par" style="font-weight:400;color:var(--ink);margin:0 0 6px"><input type="checkbox" data-sel="${a.id}" ${MF.sel.has(a.id) ? 'checked' : ''}><div><b>${completa(a) ? '<span class="estado-ok">✓</span>' : '<span class="estado-no">✗</span>'} ${esc(a.nombre)}</b><div class="l2">${fF(a.ini)} · ${esc(a.lugar)} (${esc(a.pais)}) · ${esc(modTxt(a))} · ${esc(a.rep)}</div></div></label>`).join('') || '<p class="aviso">Ninguna actividad con estos filtros.</p>'}
   <button class="btn" style="width:100%;margin-top:8px" id="bGen">Generar memoria</button></div><div id="memDoc"></div>`);
   const re = () => { MF.sel = null; VISTAS.crear() };
   $('segT').querySelectorAll('button').forEach(b => b.onclick = () => { MF.tipo = b.dataset.t; re() });
@@ -1203,9 +1212,9 @@ function docDep(sel) {
   if (S['Planificación']) h += `<div class="pag">${chPag(tit)}<h2>Resumen de planificación y participación en campeonatos y torneos</h2><table><tr><th>Fecha</th><th>Competición</th><th>Lugar</th></tr>${comp.map(a => `<tr><td>${rangoF(a)}</td><td>${esc(a.nombre)}</td><td>${lugar(a)}</td></tr>`).join('')}</table>${otr.length ? `<h3>Otros</h3><table><tr><th>Fecha</th><th>Evento</th><th>Lugar</th></tr>${otr.map(a => `<tr><td>${rangoF(a)}</td><td>${esc(a.nombre)}</td><td>${lugar(a)}</td></tr>`).join('')}</table>` : ''}</div>`;
   if (S['Resumen de resultados']) h += `<div class="pag">${chPag(tit)}<h2>La temporada en cifras</h2><div class="kpis"><div><b>${comp.length}</b><small>Competiciones</small></div><div><b>${otr.length}</b><small>Concentraciones y entrenamientos</small></div><div><b>${paises.length}</b><small>Países</small></div><div><b>${W}W / ${L}L</b><small>Partidos ganados / perdidos</small></div><div><b>${pod.length}</b><small>Podios</small></div><div><b>${pod.filter(e => /^1/.test(e.puesto)).length}</b><small>Títulos</small></div></div>
   <h3>Podios</h3>${pod.map(e => `<div class="barrow"><span><b>${esc(e.puesto)}</b> ${esc(e.a.nombre)}</span><div class="bar" style="width:${/^1/.test(e.puesto) ? 100 : /^2/.test(e.puesto) ? 75 : 50}%;background:${/^1/.test(e.puesto) ? '#d4a017' : /^2/.test(e.puesto) ? '#9aa4b1' : '#b0703c'}"></div><span>${esc(e.nombre)}</span></div>`).join('') || '<p class="aviso">Sin podios.</p>'}
-  <h3>Por modalidad</h3>${MODS.map(mo => { const n = sel.filter(a => a.mod === mo).length; return n ? `<div class="barrow"><span>${mo}</span><div class="bar" style="width:${n / sel.length * 100}%"></div><span>${n}</span></div>` : '' }).join('')}
+  <h3>Por modalidad</h3>${MODS.map(mo => { const n = sel.filter(a => tieneMod(a, mo)).length; return n ? `<div class="barrow"><span>${mo}</span><div class="bar" style="width:${n / sel.length * 100}%"></div><span>${n}</span></div>` : '' }).join('')}
   <h3>Club / Selección española</h3>${['Club', 'Selección española'].map(r => { const n = sel.filter(a => a.rep === r).length; return `<div class="barrow"><span>${r}</span><div class="bar" style="width:${n / Math.max(1, sel.length) * 100}%;background:${r === 'Club' ? '#1f4e9c' : '#d63a2f'}"></div><span>${n}</span></div>` }).join('')}</div>`;
-  if (S['Resultados']) { let k = 0; h += `<div class="pag">${chPag(tit)}<h2>Torneos, campeonatos y entrenamientos: puestos y resultados</h2>${sel.map(a => { const g = galeria(a); const izq = k++ % 2 === 1; const txt = `<div><b>${esc(a.nombre)}</b> <span class="chip ${a.rep === 'Club' ? 'inf' : 'mal'}">${esc(a.rep)}</span><div class="aviso">${rangoF(a)} · ${lugar(a)} · ${esc(a.mod)}</div>
+  if (S['Resultados']) { let k = 0; h += `<div class="pag">${chPag(tit)}<h2>Torneos, campeonatos y entrenamientos: puestos y resultados</h2>${sel.map(a => { const g = galeria(a); const izq = k++ % 2 === 1; const txt = `<div><b>${esc(a.nombre)}</b> <span class="chip ${a.rep === 'Club' ? 'inf' : 'mal'}">${esc(a.rep)}</span><div class="aviso">${rangoF(a)} · ${lugar(a)} · ${esc(modTxt(a))}</div>
     ${a.tipo === 'competicion' ? ((a.mem?.equipos || []).length ? a.mem.equipos.map(e => { const x = wlDe(e); return `<div style="display:flex;justify-content:space-between;gap:8px;margin-top:4px"><span>${esc(e.nombre)}: ${e.jug.map(pnCorto).join(', ')}</span><span class="imp"><b>${x.w}W/${x.l}L</b> · <b>${esc(e.puesto || '–')}</b></span></div>${(e.partidos || []).length ? `<table style="font-size:12px;margin:4px 0 6px"><tr><th>Rival</th><th>País</th><th class="n">Resultado</th></tr>${e.partidos.map(p => `<tr><td>${esc(p.rival)}</td><td>${esc(p.pais)}</td><td class="n">${esc(p.res)}</td></tr>`).join('')}</table>` : ''}` }).join('') : '<div class="estado-no">Sin resultados</div>') : `<div style="margin-top:4px">${(a.mem?.asis || []).map(pnCorto).join(', ') || '<span class="estado-no">Sin asistentes</span>'}</div>`}
     ${(a.mem?.staff || []).length ? `<div class="aviso">Técnicos y delegados: ${a.mem.staff.map(id => esc(pn(id))).join(', ')}</div>` : ''}</div>`;
     const n = (a.mem?.fotos || []).length; const ancho = n >= 3 ? '300px' : n === 2 ? '260px' : '220px';
@@ -1242,7 +1251,7 @@ function docEco(sel) {
   <div class="kpis" style="margin-top:12px"><div><b>${eur(subv)}</b><small>Subvenciones y ayudas federativas</small></div><div><b>${eur(prop)}</b><small>Cuotas y patrocinio</small></div><div><b>${eur(Math.max(0, tg - ti))}</b><small>Déficit a cubrir con fondos propios</small></div></div></div>`;
   if (S['Coste por actividad']) h += `<div class="pag">${chPag(tit)}<h2>Coste por actividad</h2><table data-hoja="Coste por actividad"><tr><th>Actividad</th><th class="n">Gasto</th><th class="n">Personas</th><th class="n">Días</th><th class="n">€ persona/día</th></tr>${porA.map(x => `<tr><td>${esc(x.a.nombre)}</td>${tdn(x.v)}<td class="n">${x.a.fija ? '' : x.pers || '–'}</td><td class="n">${x.a.fija ? '' : x.dias}</td>${!x.a.fija && x.pers ? tdn(x.v / (x.pers * x.dias)) : '<td></td>'}</tr>`).join('')}</table>
   <h3>Gasto por actividad</h3>${porA.map(x => `<div class="barrow"><span>${esc(x.a.nombre)}</span><div class="bar" style="width:${x.v / mx * 100}%"></div><span class="imp">${eur(x.v)}</span></div>`).join('')}</div>`;
-  if (S['España / extranjero, modalidad y representación']) h += `<div class="pag">${chPag(tit)}<h2>¿Dónde y en qué modalidad?</h2><h3>España / fuera de España</h3>${bars(grp(a => a.pais === 'España' ? 'En España' : 'Fuera de España'), k => k === 'En España' ? '#1f4e9c' : '#e88a2d')}<h3>Por país</h3>${bars(grp(a => a.pais), (k, n) => FC[n % FC.length])}<h3>Por modalidad</h3>${bars(grp(a => a.mod), (k, n) => FC[(n + 1) % FC.length])}<h3>Club / Selección española</h3>${bars(grp(a => a.rep), k => k === 'Club' ? '#1f4e9c' : '#d63a2f')}<h3>Por categoría</h3>${bars(grp(a => a.cat), (k, n) => FC[(n + 2) % FC.length])}</div>`;
+  if (S['España / extranjero, modalidad y representación']) h += `<div class="pag">${chPag(tit)}<h2>¿Dónde y en qué modalidad?</h2><h3>España / fuera de España</h3>${bars(grp(a => a.pais === 'España' ? 'En España' : 'Fuera de España'), k => k === 'En España' ? '#1f4e9c' : '#e88a2d')}<h3>Por país</h3>${bars(grp(a => a.pais), (k, n) => FC[n % FC.length])}<h3>Por modalidad</h3>${bars(grp(a => modTxt(a)), (k, n) => FC[(n + 1) % FC.length])}<h3>Club / Selección española</h3>${bars(grp(a => a.rep), k => k === 'Club' ? '#1f4e9c' : '#d63a2f')}<h3>Por categoría</h3>${bars(grp(a => a.cat), (k, n) => FC[(n + 2) % FC.length])}</div>`;
   if (S.Presupuesto) { const pp = porA.filter(x => x.p > 0); h += `<div class="pag">${chPag(tit)}<h2>Ejecución del presupuesto</h2>${pp.length ? `<table data-hoja="Presupuesto"><tr><th>Actividad</th><th class="n">Presupuestado</th><th class="n">Realizado</th><th class="n">Ejecución</th></tr>${pp.map(x => `<tr><td>${esc(x.a.nombre)}</td>${tdn(x.p)}${tdn(x.v)}<td class="n" style="color:${x.v > x.p ? '#d63a2f' : x.v > x.p * .85 ? '#b26a00' : '#2e7d32'};font-weight:700">${Math.round(x.v / x.p * 100)} %</td></tr>`).join('')}<tr class="tot"><td>Total</td>${tdn(pp.reduce((s, x) => s + x.p, 0))}${tdn(pp.reduce((s, x) => s + x.v, 0))}<td></td></tr></table>` : '<p class="aviso">Sin presupuesto para estas actividades.</p>'}</div>` }
   if (S['Evolución mensual']) h += `<div class="pag">${chPag(tit)}<h2>Evolución mensual</h2><div class="meses">${ms.map((_, k) => `<div><span style="height:${mg[k] / mm * 100}%;background:#d63a2f"></span><span style="height:${mi[k] / mm * 100}%;background:#2e7d32"></span></div>`).join('')}</div><div class="mlab">${ms.map(m => `<span>${nomMes(m)}</span>`).join('')}</div><div class="ley"><span><i style="background:#d63a2f"></i>Gastos</span><span><i style="background:#2e7d32"></i>Ingresos</span></div>
   <h3>Saldo acumulado</h3><table data-hoja="Saldo mensual"><tr>${ms.map(m => `<th class="n">${nomMes(m)}</th>`).join('')}</tr><tr>${sal.map(v => tdn(v, `style="color:${v >= 0 ? '#2e7d32' : '#d63a2f'}"`)).join('')}</tr></table></div>`;
@@ -1254,7 +1263,8 @@ function docEco(sel) {
 //  CALENDARIO (público: todos lo ven; miembros y administradores lo editan)
 // ============================================================
 let calMes = HOY.slice(0, 7), REV = [];
-const COLMOD = { 'Masculino': '#1f4e9c', 'Femenino': '#d63a2f', 'Dobles mixto': '#7a4fb0', 'Mixto': '#2e7d32' };
+const COLMOD = { 'Masculino': '#1f4e9c', 'Femenino': '#d63a2f', 'Dobles mixto': '#7a4fb0', 'Mixto': '#2e7d32', 'Varias': '#e08a00' };
+const colMod = a => { const m = modsDe(a); return m.length === 1 ? COLMOD[m[0]] : m.length ? COLMOD.Varias : '#5f6b7a' };
 const eventos = () => (puedeInterna() ? ACT.filter(a => !a.fija) : CAL).slice().sort((a, b) => a.ini.localeCompare(b.ini));
 const NOMBRE_MES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const lugarTxt = a => `${esc(a.lugar)}${a.pais && a.pais !== 'España' ? ' (' + esc(a.pais) + ')' : ''}`;
@@ -1264,7 +1274,7 @@ VISTAS.calmes = function () {
   const ev = eventos(); const delMes = ev.filter(a => a.ini.slice(0, 7) <= calMes && a.fin.slice(0, 7) >= calMes);
   const celdas = []; for (let k = 0; k < ini; k++) celdas.push('<div class="cd vacio"></div>');
   for (let d = 1; d <= dias; d++) { const f = `${calMes}-${String(d).padStart(2, '0')}`; const es = delMes.filter(a => a.ini <= f && a.fin >= f);
-    celdas.push(`<div class="cd${f === HOY ? ' hoy' : ''}${puedeInterna() ? ' click' : ''}" data-dia="${f}"><span class="nd">${d}</span>${es.slice(0, 3).map(a => `<span class="ev" data-ev="${a.id}" style="background:${COLMOD[a.mod] || '#5f6b7a'}" title="${esc(a.nombre)}">${esc(a.nombre)}</span>`).join('')}${es.length > 3 ? `<span class="aviso" style="font-size:11px">+${es.length - 3}</span>` : ''}</div>`) }
+    celdas.push(`<div class="cd${f === HOY ? ' hoy' : ''}${puedeInterna() ? ' click' : ''}" data-dia="${f}"><span class="nd">${d}</span>${es.slice(0, 3).map(a => `<span class="ev" data-ev="${a.id}" style="background:${colMod(a)}" title="${esc(a.nombre)}">${esc(a.nombre)}</span>`).join('')}${es.length > 3 ? `<span class="aviso" style="font-size:11px">+${es.length - 3}</span>` : ''}</div>`) }
   V(`<div class="card"><div style="display:flex;align-items:center;gap:8px;justify-content:space-between;flex-wrap:wrap"><div style="display:flex;gap:6px;align-items:center"><button class="btn sec peq" id="cPrev" aria-label="Mes anterior">‹</button><h2 style="margin:0;min-width:150px;text-align:center;text-transform:capitalize">${NOMBRE_MES[m - 1]} ${y}</h2><button class="btn sec peq" id="cNext" aria-label="Mes siguiente">›</button><button class="btn sec peq" id="cHoy">Hoy</button></div>
   ${puedeInterna() ? '<div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn peq" id="cNueva">+ Nueva actividad</button><label class="btn peq verde" style="margin:0;color:#fff">Foto de un calendario<input type="file" id="cFoto" accept="image/*,application/pdf" class="oculto"></label></div>' : ''}</div>
   <div class="cal"><div class="cdh">L</div><div class="cdh">M</div><div class="cdh">X</div><div class="cdh">J</div><div class="cdh">V</div><div class="cdh">S</div><div class="cdh">D</div>${celdas.join('')}</div>
@@ -1284,11 +1294,11 @@ VISTAS.callista = function () {
   V(`<div class="card"><h2>Próximas actividades</h2>${Object.entries(grupos).map(([k, l]) => `<h3 style="text-transform:capitalize">${NOMBRE_MES[+k.slice(5, 7) - 1]} ${k.slice(0, 4)}</h3>${l.map(itemEv).join('')}`).join('') || '<p class="aviso">No hay actividades próximas.</p>'}</div>`);
   enlazarEv();
 };
-const itemEv = a => `<div class="item click" data-ev="${a.id}" style="border-left:5px solid ${COLMOD[a.mod] || '#5f6b7a'}"><div class="l1"><span>${esc(a.nombre)}</span><span class="imp">${a.ini === a.fin ? ddmm(a.ini) : ddmm(a.ini) + ' – ' + ddmm(a.fin)}</span></div><div class="l2">${lugarTxt(a)} · ${esc(a.mod)} · ${a.tipo === 'otros' ? 'Concentración / entrenamiento' : esc(a.cat)}${a.rep === 'Selección española' ? ' · <span class="chip mal">Selección española</span>' : ''}</div></div>`;
+const itemEv = a => `<div class="item click" data-ev="${a.id}" style="border-left:5px solid ${colMod(a)}"><div class="l1"><span>${esc(a.nombre)}</span><span class="imp">${a.ini === a.fin ? ddmm(a.ini) : ddmm(a.ini) + ' – ' + ddmm(a.fin)}</span></div><div class="l2">${lugarTxt(a)} · ${esc(modTxt(a))} · ${a.tipo === 'otros' ? 'Concentración / entrenamiento' : esc(a.cat)}${a.rep === 'Selección española' ? ' · <span class="chip mal">Selección española</span>' : ''}</div></div>`;
 function enlazarEv() { document.querySelectorAll('[data-ev]').forEach(x => x.onclick = e => { e.stopPropagation(); detalleEv(eventos().find(a => a.id === x.dataset.ev)) }) }
 async function detalleEv(a) {
   if (!a) return; const edit = puedeInterna() && abierta(tempDe(a.ini));
-  const r = await dialogo(`<h2>${esc(a.nombre)}</h2><p><b>${fF(a.ini)}${a.fin !== a.ini ? ' – ' + fF(a.fin) : ''}</b></p><p>${lugarTxt(a)}</p><p><span class="chip inf">${esc(a.mod)}</span> <span class="chip inf">${a.tipo === 'otros' ? 'Otros' : 'Competición'}</span> <span class="chip inf">${esc(a.cat)}</span> <span class="chip ${a.rep === 'Selección española' ? 'mal' : 'inf'}">${esc(a.rep)}</span></p>`,
+  const r = await dialogo(`<h2>${esc(a.nombre)}</h2><p><b>${fF(a.ini)}${a.fin !== a.ini ? ' – ' + fF(a.fin) : ''}</b></p><p>${lugarTxt(a)}</p><p><span class="chip inf">${esc(modTxt(a))}</span> <span class="chip inf">${a.tipo === 'otros' ? 'Otros' : 'Competición'}</span> <span class="chip inf">${esc(a.cat)}</span> <span class="chip ${a.rep === 'Selección española' ? 'mal' : 'inf'}">${esc(a.rep)}</span></p>`,
     [...(edit ? [{ t: 'Borrar', c: 'rojo', v: 'b' }, { t: 'Editar', c: 'sec', v: 'e' }] : []), { t: 'Cerrar', v: '' }]);
   if (r === 'e') editarAct(a);
   if (r === 'b' && await borrarActividadFlujo(a)) pintar();
@@ -1297,7 +1307,7 @@ async function editarAct(a) {
   if (!puedeInterna()) return;
   const r = await dialogo(`<h2>${a.id ? 'Editar actividad' : 'Nueva actividad'}</h2>${formActHTML(a)}`, [{ t: 'Cancelar', c: 'sec', v: false }, { t: 'Guardar', v: true }]);
   if (!r) return;
-  const vals = { ...a, nombre: $('aN').value, tipo: $('aT').value, cat: $('aC').value, mod: $('aM').value, rep: $('aR').value, lugar: $('aL').value, pais: $('aP').value, ini: $('aI').value, fin: $('aF').value };
+  const vals = { ...a, nombre: $('aN').value, tipo: $('aT').value, cat: $('aC').value, mod: leerMods('aM'), rep: $('aR').value, lugar: $('aL').value, pais: $('aP').value, ini: $('aI').value, fin: $('aF').value };
   const o = await guardarFormAct(a.id ? a : {});
   if (!o) return editarAct(vals);
   calMes = o.ini.slice(0, 7); pintar();
@@ -1313,12 +1323,13 @@ async function leerFotoCal(f) {
     if (f.type === 'application/pdf') { if (f.size > 15e6) return toast('PDF demasiado grande (máx. 15 MB)'); data = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result.split(',')[1]); fr.onerror = rej; fr.readAsDataURL(f) }); mime = 'application/pdf' }
     else { data = (await comprimir(f, 2200, .85)).split(',')[1]; mime = 'image/jpeg' }
     const { eventos: evs } = await script({ accion: 'leerCalendario', imagen: data, mime, hoy: HOY }, 90);
-    REV = (evs || []).map(e => ({ nombre: e.nombre || '', tipo: ['competicion', 'otros'].includes(e.tipo) ? e.tipo : '', cat: CFG.categorias.includes(e.cat) ? e.cat : '', mod: MODS.includes(e.mod) ? e.mod : '', rep: ['Club', 'Selección española'].includes(e.rep) ? e.rep : '', lugar: e.lugar || '', pais: PAISES.includes(e.pais) ? e.pais : '', ini: /^\d{4}-\d{2}-\d{2}$/.test(e.ini || '') ? e.ini : '', fin: /^\d{4}-\d{2}-\d{2}$/.test(e.fin || '') ? e.fin : '' }));
+    REV = (evs || []).map(e => ({ nombre: e.nombre || '', tipo: ['competicion', 'otros'].includes(e.tipo) ? e.tipo : '', cat: CFG.categorias.includes(e.cat) ? e.cat : '', mod: Array.isArray(e.mod) ? e.mod.filter(x => MODS.includes(x)) : /^todas/i.test(e.mod || '') ? [...MODS] : MODS.includes(e.mod) ? [e.mod] : [], rep: ['Club', 'Selección española'].includes(e.rep) ? e.rep : '', lugar: e.lugar || '', pais: PAISES.includes(e.pais) ? e.pais : '', ini: /^\d{4}-\d{2}-\d{2}$/.test(e.ini || '') ? e.ini : '', fin: /^\d{4}-\d{2}-\d{2}$/.test(e.fin || '') ? e.fin : '' }));
     if (!REV.length) return toast('No se han encontrado eventos en la foto');
     toast(`${REV.length} evento(s) encontrados: revísalos`); pintarRevision(); $('revision').scrollIntoView({ behavior: 'smooth' });
   } catch (e) { toast('No se pudo leer: ' + e.message) }
 }
 const CAMPOS_REV = ['nombre', 'tipo', 'cat', 'mod', 'rep', 'lugar', 'pais', 'ini', 'fin'];
+const okRev = e => CAMPOS_REV.every(k => k === 'mod' ? modsDe(e).length : e[k]);
 function pintarRevision() {
   const cont = $('revision'); if (!cont) return; if (!REV.length) { cont.innerHTML = ''; return }
   const sel = (i, k, ops, v) => `<select data-rv="${i}|${k}" class="${v ? '' : 'falta'}">${opt('', '— pendiente —')}${ops.map(o => Array.isArray(o) ? opt(o[0], o[1], o[0] === v) : opt(o, o, o === v)).join('')}</select>`;
@@ -1328,12 +1339,13 @@ function pintarRevision() {
   ${dup ? `<p class="cerrada" style="margin:0 0 8px">Puede estar repetido: ya existe «${esc(dup.nombre)}» (${fF(dup.ini)}).</p>` : ''}
   <label>Nombre</label>${inp(i, 'nombre', e.nombre)}
   <div class="g2"><div><label>Tipo</label>${sel(i, 'tipo', [['competicion', 'Competición'], ['otros', 'Otros (concentración/entrenamiento)']], e.tipo)}</div><div><label>Categoría</label>${sel(i, 'cat', CFG.categorias, e.cat)}</div>
-  <div><label>Modalidad</label>${sel(i, 'mod', MODS, e.mod)}</div><div><label>Representación</label>${sel(i, 'rep', ['Club', 'Selección española'], e.rep)}</div>
+  <div style="grid-column:1/-1"><label>Modalidad (una o varias)</label><div class="${modsDe(e).length ? '' : 'falta'}" data-rvmw="${i}">${modsHTML('rvm' + i, modsDe(e))}</div></div><div><label>Representación</label>${sel(i, 'rep', ['Club', 'Selección española'], e.rep)}</div>
   <div><label>Lugar</label>${inp(i, 'lugar', e.lugar)}</div><div><label>País</label>${sel(i, 'pais', PAISES, e.pais)}</div>
   <div><label>Fecha inicio</label>${inp(i, 'ini', e.ini, 'date')}</div><div><label>Fecha fin</label>${inp(i, 'fin', e.fin, 'date')}</div></div>
-  <div class="botones"><button class="btn sec" data-rvno="${i}">Cancelar</button><button class="btn verde" data-rvsi="${i}" ${CAMPOS_REV.every(k => e[k]) ? '' : 'disabled'}>Aceptar</button></div></div>` }).join('')}
+  <div class="botones"><button class="btn sec" data-rvno="${i}">Cancelar</button><button class="btn verde" data-rvsi="${i}" ${okRev(e) ? '' : 'disabled'}>Aceptar</button></div></div>` }).join('')}
   <div class="botones"><button class="btn sec peq" id="rvTodo">Descartar todos</button></div></div>`;
-  cont.querySelectorAll('[data-rv]').forEach(x => x.oninput = x.onchange = () => { const [i, k] = x.dataset.rv.split('|'); REV[+i][k] = x.value; if (k === 'ini' && (!REV[+i].fin || REV[+i].fin < x.value)) { REV[+i].fin = x.value; const f = cont.querySelector(`[data-rv="${i}|fin"]`); f.value = x.value; f.classList.remove('falta') } x.classList.toggle('falta', !x.value); cont.querySelector(`[data-rvsi="${i}"]`).disabled = !CAMPOS_REV.every(c => REV[+i][c]) });
+  cont.querySelectorAll('[data-rv]').forEach(x => x.oninput = x.onchange = () => { const [i, k] = x.dataset.rv.split('|'); REV[+i][k] = x.value; if (k === 'ini' && (!REV[+i].fin || REV[+i].fin < x.value)) { REV[+i].fin = x.value; const f = cont.querySelector(`[data-rv="${i}|fin"]`); f.value = x.value; f.classList.remove('falta') } x.classList.toggle('falta', !x.value); cont.querySelector(`[data-rvsi="${i}"]`).disabled = !okRev(REV[+i]) });
+  cont.querySelectorAll('[data-rvmw]').forEach(w => w.onchange = () => { const i = +w.dataset.rvmw; REV[i].mod = leerMods('rvm' + i); w.classList.toggle('falta', !REV[i].mod.length); cont.querySelector(`[data-rvsi="${i}"]`).disabled = !okRev(REV[i]) });
   cont.querySelectorAll('[data-rvno]').forEach(b => b.onclick = () => { REV.splice(+b.dataset.rvno, 1); pintarRevision() });
   $('rvTodo').onclick = async () => { if (await confirmar('¿Descartar todos los eventos encontrados?', 'Descartar', 'Cancelar')) { REV = []; pintarRevision() } };
   cont.querySelectorAll('[data-rvsi]').forEach(b => b.onclick = async () => {
