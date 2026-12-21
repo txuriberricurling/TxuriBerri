@@ -265,7 +265,7 @@ async function exportarPDF(nombre, horizontal, fuente) {
   toast('Generando PDF…');
   try {
     const logo = await logoData();
-    await html2pdf().set({ margin: [24, 8, 22, 8], filename: nombre.replace(/[^\w\- ]+/g, '_') + '.pdf', image: { type: 'jpeg', quality: .95 }, html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff', scrollX: 0, scrollY: 0 }, jsPDF: { unit: 'mm', format: 'a4', orientation: horizontal ? 'landscape' : 'portrait' }, pagebreak: { mode: ['css', 'legacy'], avoid: ['tr', '.item', '.barrow'] } })
+    await html2pdf().set({ margin: [24, 8, 22, 8], filename: nombre.replace(/[^\w\- ]+/g, '_') + '.pdf', image: { type: 'jpeg', quality: .95 }, html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff', scrollX: 0, scrollY: 0 }, jsPDF: { unit: 'mm', format: 'a4', orientation: horizontal ? 'landscape' : 'portrait' }, pagebreak: { mode: ['css', 'legacy'], avoid: ['tr', '.item', '.barrow', '.palres', '.palkeep', '.palhero', '.depcard', 'h2', 'h3'] } })
       .from(z).toPdf().get('pdf').then(pdf => {
         const n = pdf.internal.getNumberOfPages(), W = pdf.internal.pageSize.getWidth(), H = pdf.internal.pageSize.getHeight();
         const pie = [CLUB.nombre, CLUB.dir, CLUB.cp, [CLUB.tel ? 'Tfno. ' + CLUB.tel : '', CLUB.email ? 'E-mail: ' + CLUB.email : ''].filter(Boolean).join(' - ')].filter(Boolean);
@@ -1697,10 +1697,18 @@ const OTONO = ['ECC', 'ECCA', 'ECCB', 'ECCC', 'EMCC', 'WMXCC', 'WMDQE', 'POQE', 
 const tempDeAnio = (y, s) => { y = +y; const ot = OTONO.includes((s || '').toUpperCase()); return ot ? `${y}-${String(y + 1).slice(2)}` : `${y - 1}-${String(y).slice(2)}` };
 const modWCF = (ev, d) => { const s = (ev.siglas || '').toUpperCase(), n = (ev.evento || '').toLowerCase(); if (/^m$/i.test(ev.pos || '') || /md|mixed doubles|dobles/.test(s.toLowerCase() + ' ' + n)) return 'Dobles mixto'; if (/mx|emcc|mixed/.test(s.toLowerCase() + ' ' + n)) return 'Mixto'; return (d.wcfData?.genero || '').toLowerCase().startsWith('f') ? 'Femenino' : 'Masculino' };
 const catWCF = ev => /junior|júnior|wjcc|ejcc|wjbcc/i.test((ev.evento || '') + ' ' + (ev.siglas || '')) ? 'Júnior' : 'Absoluta';
-function intEventos() { // eventos internacionales de todos los deportistas, agrupando a compañeros del mismo equipo
+// ajustes del administrador sobre lo importado (se conservan al volver a importar): d.wcfAj = { 'año|SIGLAS': { excl, ed:{...} } }; d.desde / d.hasta = temporadas en el club
+const kEv = ev => `${ev.anio}|${(ev.siglas || ev.evento || '').toUpperCase()}`;
+const enClub = (d, t) => (!d.desde || t >= d.desde) && (!d.hasta || t <= d.hasta);
+function campsDe(d) {
+  const aj = d.wcfAj || {};
+  return (d.wcfData?.campeonatos || []).map(ev => { const k = kEv(ev), a = aj[k] || {}, e = { ...ev, ...(a.ed || {}), _k: k }; e.anio = +e.anio; e.ranking = +e.ranking || null; e.temp = tempDeAnio(e.anio, e.siglas); e.mod = e.mod || modWCF(e, d); e.cat = e.cat || catWCF(e); e.excl = !!a.excl; e.fuera = e.excl || !enClub(d, e.temp); e.editado = !!(a.ed && Object.keys(a.ed).length); return e })
+    .sort((a, b) => b.anio - a.anio || (a.ranking || 99) - (b.ranking || 99));
+}
+function intEventos(conFuera) { // eventos internacionales de todos los deportistas, agrupando a compañeros del mismo equipo
   const M = new Map();
-  DEP.forEach(d => (d.wcfData?.campeonatos || []).forEach(ev => { const k = `${ev.anio}|${(ev.siglas || ev.evento || '').toUpperCase()}|${ev.ranking}`; const o = M.get(k) || { anio: +ev.anio, evento: ev.evento, siglas: ev.siglas, ranking: +ev.ranking || null, mod: modWCF(ev, d), cat: catWCF(ev), temp: tempDeAnio(ev.anio, ev.siglas), deps: [] }; o.deps.push({ id: d.id, n: d.n, pos: ev.pos, record: ev.record, club: ev.club }); M.set(k, o) }));
-  return [...M.values()].sort((a, b) => b.anio - a.anio || (a.ranking || 99) - (b.ranking || 99));
+  DEP.forEach(d => campsDe(d).forEach(ev => { if (ev.fuera && !conFuera) return; const k = `${ev.anio}|${(ev.siglas || ev.evento || '').toUpperCase()}|${ev.ranking}`; const o = M.get(k) || { anio: ev.anio, evento: ev.evento, siglas: ev.siglas, ranking: ev.ranking, mod: ev.mod, cat: ev.cat, temp: ev.temp, deps: [] }; o.deps.push({ id: d.id, n: d.n, pos: ev.pos, record: ev.record, club: ev.club, fuera: ev.fuera }); M.set(k, o) }));
+  return [...M.values()].map(o => (o.fuera = o.deps.every(x => x.fuera), o)).sort((a, b) => b.anio - a.anio || (a.ranking || 99) - (b.ranking || 99));
 }
 const pasaFiltro = (e, F, ambito) => (!F.amb || F.amb === ambito) && (!F.mod || e.mod === F.mod) && (!F.temp || e.temp === F.temp) && (!F.cat || (e.cat || 'Absoluta') === F.cat);
 // ---------- vista principal ----------
@@ -1721,6 +1729,7 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 </style>`);
 function resHTML(e, intl) {
   const p = intl ? e.ranking : +e.pos, m = MEDP[p], eq = intl ? e.deps.map(d => `${esc(d.n)}${d.pos ? ` (${esc(d.pos)})` : ''}${d.record ? ' · ' + esc(d.record) : ''}`).join(', ') : (e.jug || []).map(depN).map(esc).join(', ');
+  if (intl && e.fuera) return `<div class="palres" style="opacity:.6;background:#f4f5f7"><span class="pos">${p ? posTxt(p) : '—'}</span><div style="flex:1;min-width:0"><b>${esc(`${e.evento}${e.siglas ? ' (' + e.siglas + ')' : ''}`)}</b><small>${e.anio} · ${esc(e.mod)} · ${esc(e.cat || 'Absoluta')}${m ? ' · ' + m[0] + ' ' + m[1] : ''}</small><div class="palequipo">⛔ No cuenta para el club (no era del club entonces)${eq ? ' · ' + eq : ''}</div></div></div>`;
   return `<div class="palres ${m ? 'podio' : ''}" style="${m ? `border-color:${m[2]};background:${m[3]}` : ''}">${m ? `<span class="med" title="${m[1]}">${m[0]}</span>` : `<span class="pos">${p ? posTxt(p) : '—'}</span>`}<div style="flex:1;min-width:0"><b>${esc(intl ? `${e.evento}${e.siglas ? ' (' + e.siglas + ')' : ''}` : compNom(e))}</b><small>${intl ? e.anio + ' · ' : ''}${esc(e.mod || 'Varias modalidades')} · ${esc(e.cat || 'Absoluta')}${m ? ` · <b style="display:inline;color:${m[2]}">${m[1]}</b>` : p ? ' · ' + posTxt(p) : ''}</small>${eq ? `<div class="palequipo">👥 ${eq}</div>` : ''}${!intl && e.notas ? `<div class="palequipo">${esc(e.notas)}</div>` : ''}</div></div>`;
 }
 VISTAS.palver = async function () {
@@ -1728,10 +1737,10 @@ VISTAS.palver = async function () {
   const miem = puedeInterna(); if (!miem) FP.dep = '';
   const dep = FP.dep ? DEP.find(d => d.id === FP.dep) : null;
   let NAC = PALMA.filter(e => pasaFiltro(e, FP, 'nac') && (!dep || (e.jug || []).includes(dep.id))).sort((a, b) => b.temp.localeCompare(a.temp) || a.pos - b.pos);
-  let INT = intEventos().filter(e => pasaFiltro(e, FP, 'int') && (!dep || e.deps.some(d => d.id === dep.id)));
+  let INT = intEventos(!!dep).filter(e => pasaFiltro(e, FP, 'int') && (!dep || e.deps.some(d => d.id === dep.id))); if (dep) INT.forEach(e => e.fuera = e.deps.find(x => x.id === dep.id).fuera);
   const cuenta = (l, k) => [1, 2, 3].map(p => l.filter(e => +e[k] === p).length);
-  const mN = cuenta(NAC, 'pos'), mI = cuenta(INT, 'ranking'), tot = [0, 1, 2].map(i => mN[i] + mI[i]);
-  const temps = [...new Set([...PALMA.map(e => e.temp), ...intEventos().map(e => e.temp)])].sort().reverse();
+  const mN = cuenta(NAC, 'pos'), mI = cuenta(INT.filter(e => !e.fuera), 'ranking'), tot = [0, 1, 2].map(i => mN[i] + mI[i]);
+  const temps = [...new Set([...PALMA.map(e => e.temp), ...intEventos(true).map(e => e.temp)])].sort().reverse();
   const grpT = l => { const g = {}; l.forEach(e => (g[e.temp] ??= []).push(e)); return Object.entries(g).sort((a, b) => b[0].localeCompare(a[0])) };
   const porComp = {}; NAC.forEach(e => { const k = compNom(e), o = porComp[k] ??= [0, 0, 0, 0]; if (e.pos <= 3) o[e.pos - 1]++; else o[3]++ });
   const seg = (k, ops) => `<div class="palseg">${ops.map(([v, t]) => `<button data-fp="${k}" data-v="${v}" class="${FP[k] === v ? 'on' : ''}">${t}</button>`).join('')}</div>`;
@@ -1741,9 +1750,9 @@ VISTAS.palver = async function () {
   ${dep ? `<div class="card"><div class="depcard"><div class="depav">${esc(dep.n.split(' ').map(x => x[0]).slice(0, 2).join(''))}</div><div><b style="font-size:18px">${esc(dep.n)}</b><div class="aviso">${dep.pers ? 'Integrante del club' : 'Deportista histórico'}${wd?.genero ? ' · ' + esc(wd.genero) : ''}${wd?.resumen ? ` · ${wd.resumen.eventos ?? '?'} campeonatos internacionales` : ''}</div>${dep.wcf ? `<a href="${esc(dep.wcf)}" target="_blank" rel="noopener">Ver en World Curling ↗</a>` : ''}</div></div></div>` : ''}
   ${FP.amb !== 'int' ? `<div class="card"><h2 style="margin-top:0">🇪🇸 Nacional${dep ? '' : ' · del club'}</h2><p class="aviso" style="margin-top:0">${NAC.length} resultado${NAC.length === 1 ? '' : 's'} · 🥇${mN[0]} 🥈${mN[1]} 🥉${mN[2]}</p>
     ${Object.keys(porComp).length ? `<table class="tblmed" data-hoja="Medallero nacional"><tr><th>Competición</th><th>🥇</th><th>🥈</th><th>🥉</th><th>Otros</th></tr>${Object.entries(porComp).sort((a, b) => (b[1][0] * 100 + b[1][1] * 10 + b[1][2]) - (a[1][0] * 100 + a[1][1] * 10 + a[1][2])).map(([k, v]) => `<tr><td>${esc(k)}</td><td>${v[0] || ''}</td><td>${v[1] || ''}</td><td>${v[2] || ''}</td><td>${v[3] || ''}</td></tr>`).join('')}</table>` : ''}
-    ${grpT(NAC).map(([t, l]) => `<div class="paltemp">${t}</div>${l.map(e => resHTML(e, false)).join('')}`).join('') || '<p class="aviso">Sin resultados con estos filtros.</p>'}</div>` : ''}
+    ${grpT(NAC).map(([t, l]) => `<div class="palkeep"><div class="paltemp">${t}</div>${resHTML(l[0], false)}</div>${l.slice(1).map(e => resHTML(e, false)).join('')}`).join('') || '<p class="aviso">Sin resultados con estos filtros.</p>'}</div>` : ''}
   ${FP.amb !== 'nac' ? `<div class="card"><h2 style="margin-top:0">🌍 Internacional${dep ? '' : ' · deportistas del club'}</h2><p class="aviso" style="margin-top:0">${dep ? 'Resultados con la selección española o con el club, según World Curling.' : 'Resultados de los deportistas del club en campeonatos internacionales (World Curling), con la selección española o con el club.'} · 🥇${mI[0]} 🥈${mI[1]} 🥉${mI[2]}</p>
-    ${grpT(INT).map(([t, l]) => `<div class="paltemp">${t}</div>${l.map(e => resHTML(e, true)).join('')}`).join('') || `<p class="aviso">${DEP.some(d => d.wcfData) ? 'Sin resultados con estos filtros.' : 'Aún no se han importado resultados de World Curling.'}</p>`}
+    ${grpT(INT).map(([t, l]) => `<div class="palkeep"><div class="paltemp">${t}</div>${resHTML(l[0], true)}</div>${l.slice(1).map(e => resHTML(e, true)).join('')}`).join('') || `<p class="aviso">${DEP.some(d => d.wcfData) ? 'Sin resultados con estos filtros.' : 'Aún no se han importado resultados de World Curling.'}</p>`}
     ${dep && wd?.h2h?.length ? `<h3>Head to head</h3><table data-hoja="Head to head"><tr><th>Rival</th><th class="n">Victorias</th><th class="n">Derrotas</th></tr>${wd.h2h.map(h => `<tr><td>${esc(h.rival)}</td><td class="n">${h.v ?? ''}</td><td class="n">${h.d ?? ''}</td></tr>`).join('')}</table>` : ''}
     ${dep && wd?.entrenador?.length ? `<h3>Como entrenador</h3>${wd.entrenador.map(c => `<div class="palres"><span class="pos">${c.ranking ? posTxt(c.ranking) : '—'}</span><div><b>${esc(c.evento)}</b><small>${c.anio}</small></div></div>`).join('')}` : ''}</div>` : ''}
   <p class="aviso" style="text-align:center">Palmarés del ${esc(CLUB.nombre || 'C.H. Txuri-Berri')} · actualizado el ${fF(HOY)}</p></div>`;
@@ -1752,15 +1761,16 @@ VISTAS.palver = async function () {
   <div><label for="fpTemp">Temporada</label><select id="fpTemp">${opt('', 'Todas')}${temps.map(t => opt(t, t, t === FP.temp)).join('')}</select></div>
   <div><label for="fpCat">Categoría</label><select id="fpCat">${[['', 'Todas'], ['Absoluta', 'Absoluta'], ['Júnior', 'Júnior']].map(([v, t]) => opt(v, t, v === FP.cat)).join('')}</select></div>
   ${miem ? `<div><label for="fpDep">Deportista</label><select id="fpDep">${opt('', 'Todo el club')}${[...DEP].sort((a, b) => a.n.localeCompare(b.n, 'es')).map(d => opt(d.id, d.n, d.id === FP.dep)).join('')}</select></div>` : ''}</div>
-  ${miem ? '<div class="botones" style="margin-top:10px"><button class="btn peq" id="bPalPDF">PDF</button><button class="btn peq verde" id="bPalXLS">Excel</button></div>' : ''}</div>${html}`);
+  ${miem ? '<div class="botones" style="margin-top:10px"><button class="btn peq" id="bPalPDF">PDF</button><button class="btn peq sec" id="bPalHTML">HTML interactivo</button><button class="btn peq verde" id="bPalXLS">Excel</button></div>' : ''}</div>${html}`);
   document.querySelectorAll('[data-fp]').forEach(b => b.onclick = () => { FP[b.dataset.fp] = b.dataset.v; VISTAS.palver() });
   [['fpMod', 'mod'], ['fpTemp', 'temp'], ['fpCat', 'cat'], ['fpDep', 'dep']].forEach(([i, k]) => { if ($(i)) $(i).onchange = e => { FP[k] = e.target.value; VISTAS.palver() } });
   const nombre = `Palmares ${dep ? dep.n : 'Txuri-Berri'}${FP.temp ? ' ' + FP.temp : ''}`;
   if ($('bPalPDF')) $('bPalPDF').onclick = () => exportarPDF(nombre, false, $('palRep'));
+  if ($('bPalHTML')) $('bPalHTML').onclick = () => palHTML(nombre);
   if ($('bPalXLS')) $('bPalXLS').onclick = () => {
     const x = document.createElement('div');
     x.innerHTML = `<table data-hoja="Nacional"><tr><th>Temporada</th><th>Competición</th><th>Modalidad</th><th>Categoría</th><th>Posición</th><th>Medalla</th><th>Equipo</th></tr>${NAC.map(e => `<tr><td>${e.temp}</td><td>${esc(compNom(e))}</td><td>${esc(e.mod || '')}</td><td>${esc(e.cat || 'Absoluta')}</td><td data-t="n" data-v="${e.pos}">${e.pos}</td><td>${MEDP[e.pos]?.[1] || ''}</td><td>${(e.jug || []).map(depN).map(esc).join(', ')}</td></tr>`).join('')}</table>
-    <table data-hoja="Internacional"><tr><th>Año</th><th>Temporada</th><th>Campeonato</th><th>Siglas</th><th>Modalidad</th><th>Ranking</th><th>Medalla</th><th>Deportistas (posición · balance)</th></tr>${INT.map(e => `<tr><td data-t="n" data-v="${e.anio}">${e.anio}</td><td>${e.temp}</td><td>${esc(e.evento)}</td><td>${esc(e.siglas || '')}</td><td>${esc(e.mod)}</td><td data-t="n" data-v="${e.ranking || ''}">${e.ranking || ''}</td><td>${MEDP[e.ranking]?.[1] || ''}</td><td>${e.deps.map(d => `${esc(d.n)}${d.pos ? ' (' + esc(d.pos) + ')' : ''}${d.record ? ' · ' + esc(d.record) : ''}`).join('; ')}</td></tr>`).join('')}</table>
+    <table data-hoja="Internacional"><tr><th>Año</th><th>Temporada</th><th>Campeonato</th><th>Siglas</th><th>Modalidad</th><th>Ranking</th><th>Medalla</th><th>Deportistas (posición · balance)</th><th>Cuenta para el club</th></tr>${INT.map(e => `<tr><td data-t="n" data-v="${e.anio}">${e.anio}</td><td>${e.temp}</td><td>${esc(e.evento)}</td><td>${esc(e.siglas || '')}</td><td>${esc(e.mod)}</td><td data-t="n" data-v="${e.ranking || ''}">${e.ranking || ''}</td><td>${MEDP[e.ranking]?.[1] || ''}</td><td>${e.deps.map(d => `${esc(d.n)}${d.pos ? ' (' + esc(d.pos) + ')' : ''}${d.record ? ' · ' + esc(d.record) : ''}`).join('; ')}</td><td>${e.fuera ? 'No' : 'Sí'}</td></tr>`).join('')}</table>
     ${$('palRep').querySelector('[data-hoja="Medallero nacional"]')?.outerHTML || ''}${$('palRep').querySelector('[data-hoja="Head to head"]')?.outerHTML || ''}`;
     exportarExcel(nombre, null, x);
   };
@@ -1813,6 +1823,37 @@ VISTAS.paledit = async function () {
 };
 // ---------- administración: deportistas y World Curling ----------
 let depEd = null;
+let wcfEd = null;
+const POS_INT = ['Skip', 'Cuarto', 'Tercero', 'Segundo', 'Primero', 'Alterno', 'M'];
+function intEditHTML(d) {
+  const L = campsDe(d), nf = L.filter(e => e.fuera).length;
+  return `<div class="card" id="intEd"><h2 style="margin-top:0">🌍 Resultados internacionales de ${esc(d.n)}</h2><p class="aviso" style="margin-top:0">${L.length} importados · ${L.length - nf} cuentan para el club${nf ? ` · ${nf} no cuentan` : ''}. Pulsa uno para corregirlo o marcar que no cuenta para el club. Tus cambios se mantienen aunque vuelvas a importar.</p>
+  ${L.map(e => { const m = MEDP[e.ranking]; if (wcfEd === e._k) return `<div class="card" style="border-left:5px solid var(--azt);margin:8px 0"><b>${esc(e.evento)} · ${e.anio}</b>
+    <label for="ieEv">Campeonato</label><input id="ieEv" value="${esc(e.evento || '')}">
+    <div class="g2"><div><label for="ieSi">Siglas</label><input id="ieSi" value="${esc(e.siglas || '')}"></div><div><label for="ieAn">Año</label><input id="ieAn" type="number" inputmode="numeric" value="${e.anio}"></div></div>
+    <div class="g2"><div><label for="ieRk">Puesto final</label><input id="ieRk" type="number" inputmode="numeric" min="1" value="${e.ranking || ''}"></div><div><label for="iePo">Posición en el equipo</label><select id="iePo">${POS_INT.map(x => opt(x, x === 'M' ? 'Dobles mixto' : x, x === e.pos)).join('')}${!POS_INT.includes(e.pos) && e.pos ? opt(e.pos, e.pos, true) : ''}</select></div></div>
+    <div class="g2"><div><label for="ieMo">Modalidad</label><select id="ieMo">${MODS.map(x => opt(x, x, x === e.mod)).join('')}</select></div><div><label for="ieCa">Categoría</label><select id="ieCa">${['Absoluta', 'Júnior'].map(x => opt(x, x, x === e.cat)).join('')}</select></div></div>
+    <label for="ieRe">Balance (victorias-derrotas)</label><input id="ieRe" value="${esc(e.record || '')}">
+    <label style="display:flex;gap:8px;align-items:center;margin-top:10px;font-weight:700"><input type="checkbox" id="ieEx" style="width:auto" ${e.excl ? 'checked' : ''}> No cuenta para el club (no era del club entonces)</label>
+    ${!e.excl && e.fuera ? '<p class="aviso">Ahora mismo no cuenta porque está fuera de sus temporadas en el club.</p>' : ''}
+    <div class="botones"><button class="btn sec" id="ieX">Cancelar</button>${e.editado || e.excl ? '<button class="btn rojo" id="ieR">Volver a lo importado</button>' : ''}<button class="btn" id="ieOk">Guardar</button></div></div>`;
+    return `<div class="item click" data-ie="${esc(e._k)}" style="${e.fuera ? 'opacity:.6' : ''}"><div class="l1"><span>${m ? m[0] + ' ' : ''}${esc(e.evento)}${e.siglas ? ' (' + esc(e.siglas) + ')' : ''}</span><span>${e.ranking ? posTxt(e.ranking) : '—'}</span></div><div class="l2">${e.anio} · ${e.temp} · ${esc(e.mod)} · ${esc(e.pos || '')}${e.record ? ' · ' + esc(e.record) : ''} ${e.fuera ? '<span class="chip">⛔ No cuenta</span>' : ''}${e.editado ? ' <span class="chip">✏️ Editado</span>' : ''}</div></div>` }).join('')}</div>`;
+}
+function intEditEnlazar(d, leerForm) {
+  document.querySelectorAll('[data-ie]').forEach(x => x.onclick = () => { wcfEd = x.dataset.ie; VISTAS.paldep(); setTimeout(() => $('ieEv')?.scrollIntoView({ block: 'center' }), 50) });
+  if (!$('ieOk')) return;
+  const orig = (d.wcfData.campeonatos || []).find(ev => kEv(ev) === wcfEd); if (!orig) return;
+  const guardarAj = async (aj, msg) => { const o = leerForm(); o.wcfAj = { ...(d.wcfAj || {}) }; if (aj) o.wcfAj[wcfEd] = aj; else delete o.wcfAj[wcfEd]; try { await guardar('deportistas', o); const k = DEP.findIndex(x => x.id === o.id); DEP[k] = o; depEd = o; wcfEd = null; toast(msg); VISTAS.paldep() } catch (er) { fallo(er) } };
+  $('ieX').onclick = () => { wcfEd = null; VISTAS.paldep() };
+  if ($('ieR')) $('ieR').onclick = async () => { if (await confirmar('¿Quitar tus cambios y dejar este resultado como vino de World Curling?')) guardarAj(null, 'Resultado como el importado') };
+  $('ieOk').onclick = () => {
+    const v = { evento: $('ieEv').value.trim(), siglas: $('ieSi').value.trim().toUpperCase(), anio: +$('ieAn').value, ranking: +$('ieRk').value || null, pos: $('iePo').value, mod: $('ieMo').value, cat: $('ieCa').value, record: $('ieRe').value.trim() };
+    if (!v.evento || !/^\d{4}$/.test(String(v.anio))) return toast('Pon el campeonato y un año de 4 cifras');
+    const base = { ...orig, anio: +orig.anio, ranking: +orig.ranking || null, mod: modWCF(orig, d), cat: catWCF(orig) }, ed = {};
+    Object.keys(v).forEach(k => { if (String(v[k] ?? '') !== String(base[k] ?? '')) ed[k] = v[k] });
+    const ex = $('ieEx').checked; guardarAj(ex || Object.keys(ed).length ? { excl: ex, ed } : null, ex ? 'Marcado: no cuenta para el club' : 'Resultado guardado');
+  };
+}
 VISTAS.paldep = async function () {
   if (!esAdmin()) return V('<div class="card"><p class="aviso">Solo los administradores editan los deportistas.</p></div>');
   await cargarPal();
@@ -1820,8 +1861,11 @@ VISTAS.paldep = async function () {
   V(`${d ? `<div class="card" style="border-left:5px solid var(--azt)"><h2 style="margin-top:0">${d.id ? esc(d.n) : 'Nuevo deportista histórico'}</h2>
   <label for="dpN">Nombre y apellidos</label><input id="dpN" value="${esc(d.n || '')}" ${d.pers ? 'disabled' : ''}>${d.pers ? '<p class="aviso">Integrante actual del club (el nombre se cambia en Integrantes y cuotas).</p>' : ''}
   <label for="dpW">Enlace de World Curling</label><input id="dpW" value="${esc(d.wcf || '')}" placeholder="https://results.worldcurling.org/Person/Details/6741">
+  <div class="g2"><div><label for="dpDesde">En el club desde la temporada</label><select id="dpDesde">${opt('', 'Siempre')}${tempsPal().slice().reverse().map(t => opt(t, t, t === d.desde)).join('')}</select></div><div><label for="dpHasta">Hasta la temporada</label><select id="dpHasta">${opt('', 'Hoy')}${tempsPal().map(t => opt(t, t, t === d.hasta)).join('')}</select></div></div>
+  <p class="aviso" style="margin-top:4px">Los resultados internacionales de fuera de esas temporadas no cuentan para el club (se ven en gris en su palmarés personal).</p>
   <p class="aviso">${d.wcfData ? `Importado el ${fF((d.wcfData.en || '').slice(0, 10))}: ${(d.wcfData.campeonatos || []).length} campeonatos · 🥇${d.wcfData.resumen?.oro ?? '?'} 🥈${d.wcfData.resumen?.plata ?? '?'} 🥉${d.wcfData.resumen?.bronce ?? '?'}` : 'Sin datos de World Curling todavía.'}</p>
-  <div class="botones"><button class="btn sec" id="dpX">Cerrar</button>${d.id ? '<button class="btn rojo" id="dpB">Borrar</button>' : ''}<button class="btn verde" id="dpI" ${d.id ? '' : 'disabled'}>🌍 Importar de World Curling</button><button class="btn" id="dpOk">Guardar</button></div></div>` : ''}
+  <div class="botones"><button class="btn sec" id="dpX">Cerrar</button>${d.id ? '<button class="btn rojo" id="dpB">Borrar</button>' : ''}<button class="btn verde" id="dpI" ${d.id ? '' : 'disabled'}>🌍 Importar de World Curling</button><button class="btn" id="dpOk">Guardar</button></div></div>
+  ${d.wcfData ? intEditHTML(d) : ''}` : ''}
   <div class="card"><h2 style="margin-top:0">Deportistas del palmarés (${DEP.length})</h2><p class="aviso" style="margin-top:0">Integrantes actuales e históricos que aparecen en los equipos del palmarés. A cada uno se le puede poner su enlace de World Curling para su palmarés internacional.</p>
   <div class="g2"><div><label for="dpAdd">Añadir integrante actual</label><select id="dpAdd">${opt('', '— Elegir —')}${libres.map(p => opt(p.id, p.n)).join('')}</select></div><div style="align-self:end"><button class="btn sec" id="dpHist" style="width:100%">+ Deportista histórico</button></div></div>
   ${libres.length ? `<button class="btn sec peq" id="dpTodos" style="margin-top:8px">Añadir los ${libres.filter(p => p.juega !== false).length} integrantes que juegan</button>` : ''}
@@ -1830,16 +1874,89 @@ VISTAS.paldep = async function () {
   $('dpAdd').onchange = async e => { const p = PERS.find(x => x.id === e.target.value); if (!p) return; const o = nuevoDep(p); try { await guardar('deportistas', o); DEP.push(o); depEd = o; VISTAS.paldep(); window.scrollTo(0, 0) } catch (er) { fallo(er) } };
   if ($('dpTodos')) $('dpTodos').onclick = async () => { const ps = libres.filter(p => p.juega !== false); if (!await confirmar(`¿Añadir ${ps.length} integrantes como deportistas del palmarés?`)) return; try { for (const p of ps) { const o = nuevoDep(p); await guardar('deportistas', o); DEP.push(o) } toast('Deportistas añadidos'); VISTAS.paldep() } catch (er) { fallo(er) } };
   $('dpHist').onclick = () => { depEd = nuevoDep(null); VISTAS.paldep(); window.scrollTo(0, 0) };
-  document.querySelectorAll('[data-dp]').forEach(x => x.onclick = () => { depEd = DEP.find(y => y.id === x.dataset.dp); VISTAS.paldep(); window.scrollTo(0, 0) });
+  document.querySelectorAll('[data-dp]').forEach(x => x.onclick = () => { wcfEd = null; depEd = DEP.find(y => y.id === x.dataset.dp); VISTAS.paldep(); window.scrollTo(0, 0) });
   if (!d) return;
   $('dpX').onclick = () => { depEd = null; VISTAS.paldep() };
-  const leerForm = () => ({ ...d, n: d.pers ? (PERS.find(p => p.id === d.pers)?.n || d.n) : $('dpN').value.trim(), wcf: $('dpW').value.trim() });
+  const leerForm = () => ({ ...d, n: d.pers ? (PERS.find(p => p.id === d.pers)?.n || d.n) : $('dpN').value.trim(), wcf: $('dpW').value.trim(), desde: $('dpDesde').value, hasta: $('dpHasta').value });
+  if (d.wcfData) intEditEnlazar(d, leerForm);
   $('dpOk').onclick = async () => { const o = leerForm(); if (!o.n) return toast('Escribe el nombre'); if (o.wcf && !/^https:\/\/results\.worldcurling\.org\/Person\/Details\/\d+/i.test(o.wcf)) return toast('El enlace debe ser de results.worldcurling.org/Person/Details/…'); try { await guardar('deportistas', o); const k = DEP.findIndex(x => x.id === o.id); if (k >= 0) DEP[k] = o; else DEP.push(o); depEd = o; toast('Deportista guardado'); VISTAS.paldep() } catch (er) { fallo(er) } };
   if ($('dpB')) $('dpB').onclick = async () => { const n = PALMA.filter(p => (p.jug || []).includes(d.id)).length; if (!await confirmar(`¿Borrar a ${esc(d.n)} del palmarés?${n ? ` Desaparecerá de ${n} equipo${n === 1 ? '' : 's'}.` : ''}`, 'Borrar', 'Cancelar', 'rojo')) return; if (!await confirmar('Segunda confirmación.', 'Borrar', 'Cancelar', 'rojo')) return; try { await borrar('deportistas', d.id); DEP = DEP.filter(x => x.id !== d.id); for (const p of PALMA.filter(p => (p.jug || []).includes(d.id))) { p.jug = p.jug.filter(j => j !== d.id); await guardar('palmares', p) } depEd = null; toast('Deportista borrado'); VISTAS.paldep() } catch (er) { fallo(er) } };
   $('dpI').onclick = async () => {
     const o = leerForm(); if (!/^https:\/\/results\.worldcurling\.org\/Person\/Details\/\d+/i.test(o.wcf)) return toast('Pega primero el enlace de World Curling (results.worldcurling.org/Person/Details/…)');
     $('dpI').disabled = true; $('dpI').textContent = 'Leyendo World Curling…';
-    try { const r = await script({ accion: 'leerWCF', url: o.wcf }, 120); o.wcfData = { ...r.datos, en: new Date().toISOString() }; await guardar('deportistas', o); const k = DEP.findIndex(x => x.id === o.id); DEP[k] = o; depEd = o; const c = o.wcfData; toast(`Importados ${(c.campeonatos || []).length} campeonatos`); VISTAS.paldep() }
+    try { const r = await script({ accion: 'leerWCF', url: o.wcf }, 120); o.wcfData = { ...r.datos, en: new Date().toISOString() }; await guardar('deportistas', o); const k = DEP.findIndex(x => x.id === o.id); DEP[k] = o; depEd = o; const c = o.wcfData; toast(`Importados ${(c.campeonatos || []).length} campeonatos${Object.keys(o.wcfAj || {}).length ? ' (se mantienen tus cambios)' : ''}`); VISTAS.paldep() }
     catch (er) { toast('No se pudo importar: ' + er.message); $('dpI').disabled = false; $('dpI').textContent = '🌍 Importar de World Curling' }
   };
 };
+// ---------- HTML interactivo descargable (con los mismos filtros, funciona sin la app) ----------
+function palRuntime(D) {
+  const $ = id => document.getElementById(id), esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const MED = { 1: ['🥇', 'Oro', '#c9a227', '#fff6d6'], 2: ['🥈', 'Plata', '#8f9aa8', '#f1f4f8'], 3: ['🥉', 'Bronce', '#b8733a', '#fbeee3'] };
+  const F = Object.assign({ amb: '', mod: '', temp: '', cat: '', dep: '', q: '' }, D.filtros);
+  const temps = [...new Set([...D.nac, ...D.int].map(e => e.temp))].sort().reverse();
+  const opt = (v, t, s) => `<option value="${esc(v)}"${s ? ' selected' : ''}>${esc(t)}</option>`;
+  $('fil').innerHTML = `<div class="seg">${[['', 'Todo'], ['nac', '🇪🇸 Nacional'], ['int', '🌍 Internacional']].map(([v, t]) => `<button data-a="${v}">${t}</button>`).join('')}</div>
+  <div class="gf"><label>Modalidad<select id="fMod">${opt('', 'Todas')}${D.mods.map(m => opt(m, m, m === F.mod)).join('')}</select></label>
+  <label>Temporada<select id="fTemp">${opt('', 'Todas')}${temps.map(t => opt(t, t, t === F.temp)).join('')}</select></label>
+  <label>Categoría<select id="fCat">${[['', 'Todas'], ['Absoluta', 'Absoluta'], ['Júnior', 'Júnior']].map(([v, t]) => opt(v, t, v === F.cat)).join('')}</select></label>
+  <label>Deportista<select id="fDep">${opt('', 'Todo el club')}${D.deps.map(d => opt(d.id, d.n, d.id === F.dep)).join('')}</select></label>
+  <label>Buscar<input id="fQ" placeholder="Competición, nombre…" value="${esc(F.q)}"></label></div>
+  <div style="margin-top:8px"><button id="bLimpiar">Quitar filtros</button> <button id="bPrint">Imprimir / PDF</button></div>`;
+  const pasa = (e, amb) => (!F.amb || F.amb === amb) && (!F.mod || e.mod === F.mod) && (!F.temp || e.temp === F.temp) && (!F.cat || (e.cat || 'Absoluta') === F.cat) && (!F.q || (e.tit + ' ' + e.eq.map(x => x.n).join(' ')).toLowerCase().includes(F.q.toLowerCase()));
+  const card = (e, intl) => {
+    const m = MED[e.p], eq = e.eq.map(x => esc(x.n) + (x.pos ? ` (${esc(x.pos)})` : '') + (x.rec ? ' · ' + esc(x.rec) : '')).join(', ');
+    if (e.fuera) return `<div class="res fuera"><span class="pos">${e.p ? e.p + 'º' : '—'}</span><div><b>${esc(e.tit)}</b><small>${e.anio} · ${esc(e.mod)} · ${esc(e.cat)}${m ? ' · ' + m[0] + ' ' + m[1] : ''}</small><div class="eq">⛔ No cuenta para el club (no era del club entonces)</div></div></div>`;
+    return `<div class="res${m ? ' podio' : ''}" style="${m ? `border-color:${m[2]};background:${m[3]}` : ''}">${m ? `<span class="med">${m[0]}</span>` : `<span class="pos">${e.p ? e.p + 'º' : '—'}</span>`}<div><b>${esc(e.tit)}</b><small>${intl ? e.anio + ' · ' : ''}${esc(e.mod || 'Varias modalidades')} · ${esc(e.cat || 'Absoluta')}${m ? ` · <b style="display:inline;color:${m[2]}">${m[1]}</b>` : e.p ? ' · ' + e.p + 'º' : ''}</small>${eq ? `<div class="eq">👥 ${eq}</div>` : ''}${e.notas ? `<div class="eq">${esc(e.notas)}</div>` : ''}</div></div>`;
+  };
+  const grupos = (l, intl) => { const g = {}; l.forEach(e => (g[e.temp] ??= []).push(e)); return Object.entries(g).sort((a, b) => b[0].localeCompare(a[0])).map(([t, x]) => `<div class="temp">${t}</div>${x.map(e => card(e, intl)).join('')}`).join('') || '<p class="aviso">Sin resultados con estos filtros.</p>' };
+  function pintar() {
+    document.querySelectorAll('[data-a]').forEach(b => b.className = b.dataset.a === F.amb ? 'on' : '');
+    const dep = D.deps.find(d => d.id === F.dep);
+    const NAC = D.nac.filter(e => pasa(e, 'nac') && (!dep || e.eq.some(x => x.id === dep.id)));
+    const INT = D.int.map(e => dep ? { ...e, fuera: (e.eq.find(x => x.id === dep.id) || {}).fuera } : { ...e, eq: e.eq.filter(x => !x.fuera) }).filter(e => e.eq.length && pasa(e, 'int') && (!dep || e.eq.some(x => x.id === dep.id)));
+    const c = (l, i) => l.filter(e => !e.fuera && e.p === i).length, t = [1, 2, 3].map(i => c(NAC, i) + c(INT, i));
+    $('out').innerHTML = `<div class="hero"><h2>${dep ? 'Palmarés de ' + esc(dep.n) : 'Palmarés del ' + esc(D.club)}</h2><small>${[F.amb === 'nac' ? 'Nacional' : F.amb === 'int' ? 'Internacional' : 'Nacional e internacional', F.mod, F.temp && 'Temporada ' + F.temp, F.cat].filter(Boolean).map(esc).join(' · ')}</small>
+    <div class="medallero"><div><span>🥇</span><b>${t[0]}</b>Oros</div><div><span>🥈</span><b>${t[1]}</b>Platas</div><div><span>🥉</span><b>${t[2]}</b>Bronces</div><div><span>🏅</span><b>${t[0] + t[1] + t[2]}</b>Podios</div></div></div>
+    ${dep ? `<div class="card"><b style="font-size:18px">${esc(dep.n)}</b><div class="aviso">${dep.pers ? 'Integrante del club' : 'Deportista histórico'}${dep.gen ? ' · ' + esc(dep.gen) : ''}</div>${dep.wcf ? `<a href="${esc(dep.wcf)}" target="_blank" rel="noopener">Ver en World Curling ↗</a>` : ''}</div>` : ''}
+    ${F.amb !== 'int' ? `<div class="card"><h3>🇪🇸 Nacional</h3><p class="aviso">${NAC.length} resultados · 🥇${c(NAC, 1)} 🥈${c(NAC, 2)} 🥉${c(NAC, 3)}</p>${grupos(NAC, false)}</div>` : ''}
+    ${F.amb !== 'nac' ? `<div class="card"><h3>🌍 Internacional</h3><p class="aviso">${INT.filter(e => !e.fuera).length} resultados · 🥇${c(INT, 1)} 🥈${c(INT, 2)} 🥉${c(INT, 3)}</p>${grupos(INT, true)}
+      ${dep && dep.h2h.length ? `<h3>Head to head</h3><table><tr><th>Rival</th><th class="n">Victorias</th><th class="n">Derrotas</th></tr>${dep.h2h.map(h => `<tr><td>${esc(h.rival)}</td><td class="n">${h.v ?? ''}</td><td class="n">${h.d ?? ''}</td></tr>`).join('')}</table>` : ''}
+      ${dep && dep.ent.length ? `<h3>Como entrenador</h3>${dep.ent.map(x => `<div class="res"><span class="pos">${x.ranking ? x.ranking + 'º' : '—'}</span><div><b>${esc(x.evento)}</b><small>${x.anio}</small></div></div>`).join('')}` : ''}</div>` : ''}`;
+  }
+  document.querySelectorAll('[data-a]').forEach(b => b.onclick = () => { F.amb = b.dataset.a; pintar() });
+  [['fMod', 'mod'], ['fTemp', 'temp'], ['fCat', 'cat'], ['fDep', 'dep']].forEach(([i, k]) => $(i).onchange = e => { F[k] = e.target.value; pintar() });
+  $('fQ').oninput = e => { F.q = e.target.value; pintar() };
+  $('bLimpiar').onclick = () => { Object.assign(F, { amb: '', mod: '', temp: '', cat: '', dep: '', q: '' }); ['fMod', 'fTemp', 'fCat', 'fDep', 'fQ'].forEach(i => $(i).value = ''); pintar() };
+  $('bPrint').onclick = () => print();
+  pintar();
+}
+async function palHTML(nombre) {
+  const logo = await logoData();
+  const D = {
+    club: CLUB.nombre || 'C.H. Txuri-Berri', mods: MODS, filtros: { ...FP },
+    nac: PALMA.map(e => ({ temp: e.temp, mod: e.mod || '', cat: e.cat || 'Absoluta', tit: compNom(e), p: +e.pos, notas: e.notas || '', eq: (e.jug || []).map(id => ({ id, n: depN(id) })) })),
+    int: intEventos(true).map(e => ({ temp: e.temp, anio: e.anio, mod: e.mod, cat: e.cat, tit: e.evento + (e.siglas ? ` (${e.siglas})` : ''), p: e.ranking, eq: e.deps.map(d => ({ id: d.id, n: d.n, pos: d.pos || '', rec: d.record || '', fuera: !!d.fuera })) })),
+    deps: [...DEP].sort((a, b) => a.n.localeCompare(b.n, 'es')).map(d => ({ id: d.id, n: d.n, pers: !!d.pers, wcf: d.wcf || '', gen: d.wcfData?.genero || '', h2h: d.wcfData?.h2h || [], ent: d.wcfData?.entrenador || [] }))
+  };
+  const css = `body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#1b2430;max-width:1000px;margin:0 auto;padding:14px;font-size:14px;background:#f3f6fa}
+.cab{display:flex;gap:12px;align-items:center;border-bottom:3px solid #1f4e9c;padding-bottom:10px;margin-bottom:12px}.cab img{width:56px;border-radius:10px;background:#fff}.cab b{display:block;font-size:19px;color:#1f4e9c}
+.card{background:#fff;border:1px solid #dfe5ee;border-radius:14px;padding:12px 14px;margin-bottom:12px}h3{color:#1f4e9c;margin:4px 0 6px}.aviso{color:#5f6b7a;font-size:12.5px;margin:2px 0 6px}
+.seg{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}button{border:1.5px solid #dfe5ee;background:#fff;border-radius:999px;padding:6px 12px;font:inherit;font-weight:700;cursor:pointer}button.on{background:#1f4e9c;border-color:#1f4e9c;color:#fff}
+.gf{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}.gf label{font-size:12px;font-weight:700;color:#3a4656}.gf select,.gf input{display:block;width:100%;box-sizing:border-box;margin-top:3px;padding:7px;border:1px solid #cfd7e3;border-radius:8px;font:inherit}
+.hero{background:linear-gradient(150deg,#163a75,#1f4e9c 55%,#2b63b8);color:#fff;border-radius:18px;padding:16px;margin-bottom:12px;text-align:center}.hero h2{margin:0 0 4px}.hero small{opacity:.85}
+.medallero{display:flex;justify-content:center;gap:10px;margin-top:12px;flex-wrap:wrap}.medallero div{background:rgba(255,255,255,.14);border-radius:14px;padding:8px 14px;min-width:74px}.medallero b{display:block;font-size:26px}.medallero span{font-size:20px}
+.temp{margin:14px 0 6px;font-weight:800;color:#1f4e9c;font-size:17px;display:flex;align-items:center;gap:8px;break-after:avoid}.temp::after{content:'';flex:1;height:2px;background:#dfe5ee}
+.res{display:flex;gap:10px;align-items:center;border:1px solid #dfe5ee;border-radius:12px;padding:9px 11px;margin:6px 0;background:#fff;break-inside:avoid}.res>div{flex:1;min-width:0}.res b{display:block}.res small{color:#5f6b7a}
+.res .med{font-size:30px;width:38px;text-align:center}.res .pos{font-size:17px;font-weight:800;color:#5f6b7a;width:38px;text-align:center}.res.podio{border-width:2px}.res .eq{font-size:12.5px;color:#334;margin-top:2px}.res.fuera{opacity:.6;background:#f4f5f7}
+table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid #e3e7ee;padding:5px 6px;text-align:left}th{background:#e7edf7;font-size:12px}.n{text-align:right}
+footer{margin-top:18px;border-top:1px solid #d9dee8;padding-top:8px;text-align:center;color:#3c4655;font-size:11px}
+@media print{#fil,#bx{display:none}body{background:#fff}.hero{-webkit-print-color-adjust:exact;print-color-adjust:exact}}`;
+  const pie = [CLUB.nombre, CLUB.dir, CLUB.cp, [CLUB.tel ? 'Tfno. ' + CLUB.tel : '', CLUB.email ? 'E-mail: ' + CLUB.email : ''].filter(Boolean).join(' - ')].filter(Boolean).map(esc).join('<br>');
+  const json = JSON.stringify(D).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+  const html = `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(nombre)}</title><style>${css}</style></head><body>
+<div class="cab">${logo ? `<img src="${logo}" alt="">` : ''}<div><b>${esc(D.club)} · Palmarés</b><span class="aviso">Actualizado el ${fF(HOY)} · elige los filtros para ver lo que te interese</span></div></div>
+<div class="card" id="fil"></div><div id="out"></div><footer>${pie}</footer>
+<script>(${palRuntime.toString()})(${json});<\/script></body></html>`;
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([html], { type: 'text/html' })); a.download = nombre.replace(/[^\w\- ]+/g, '_') + '.html'; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove() }, 2000);
+  toast('HTML descargado: se abre en cualquier navegador y tiene sus propios filtros');
+}
