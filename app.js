@@ -211,7 +211,7 @@ document.querySelectorAll('[data-salir]').forEach(b => b.onclick = () => DEMO ? 
 $('bInicio').onclick = () => ir('inicio');
 document.querySelectorAll('[data-zona]').forEach(ic => ic.onclick = ic.onkeydown = e => {
   if (e.type === 'keydown' && e.key !== 'Enter') return;
-  if (ic.dataset.zona !== 'calendario' && !puedeInterna()) return dialogo('<h2>Zona interna</h2><p>Esta sección es solo para miembros y administradores del club. Pide acceso a un administrador.</p>', [{ t: 'Entendido', v: 1 }]);
+  if (!['calendario', 'palmares'].includes(ic.dataset.zona) && !puedeInterna()) return dialogo('<h2>Zona interna</h2><p>Esta sección es solo para miembros y administradores del club. Pide acceso a un administrador.</p>', [{ t: 'Entendido', v: 1 }]);
   zona = ic.dataset.zona; vista = zona === 'gestion' && esPrincipal() ? 'registros' : ZONAS[zona].tabs[0][0]; calMes = HOY.slice(0, 7); editando = null; actMem = null; infSel = null; ir('zona');
 });
 const ZONAS = {
@@ -219,13 +219,14 @@ const ZONAS = {
   gestion: { t: 'Gestión', temp: true, tabs: [['nuevo', 'Nuevo registro'], ['registros', 'Registros'], ['conciliar', 'Conciliar'], ['presupuestos', 'Presupuestos'], ['adelantos', 'Adelantos'], ['proveedores', 'Proveedores'], ['actividades', 'Actividades'], ['informes', 'Informes']] },
   memorias: { t: 'Memorias', temp: true, tabs: [['mact', 'Actividades'], ['plantilla', 'Plantilla'], ['crear', 'Crear memoria']] },
   cuotas: { t: 'Cuotas', temp: true, tabs: [['cuadricula', 'Cuotas'], ['pendientes', 'Pendientes']] },
+  palmares: { t: 'Palmarés', temp: false, tabs: [['palver', 'Palmarés'], ['paledit', 'Editar resultados', 'admin'], ['paldep', 'Deportistas', 'admin']] },
   seguro: { t: 'Seguro / Accidente', temp: false, tabs: [['accidente', 'Accidente'], ['segdatos', 'Datos del seguro']] },
   ajustes: { t: 'Ajustes', temp: false, tabs: [['usuarios', 'Usuarios'], ['club', 'Datos del club'], ['socios', 'Integrantes y cuotas'], ['cgestion', 'Gestión'], ['cmemorias', 'Memorias']] }
 };
 function pintar() {
   const Z = ZONAS[zona];
-  $('zTit').textContent = Z.t; $('zUser').textContent = `${zona === 'calendario' ? 'Actividades del club' : zona === 'seguro' ? 'Allianz · Federación Vasca de Deporte de Invierno' : 'Zona interna'} · ${NOMROL[rol]}`;
-  $('tabs').innerHTML = Z.tabs.map(([v, t]) => `<button data-v="${v}" class="${v === vista ? 'on' : ''}">${t}</button>`).join('');
+  $('zTit').textContent = Z.t; $('zUser').textContent = `${zona === 'calendario' ? 'Actividades del club' : zona === 'seguro' ? 'Allianz · Federación Vasca de Deporte de Invierno' : zona === 'palmares' ? 'Historia del club' : 'Zona interna'} · ${NOMROL[rol]}`;
+  $('tabs').innerHTML = Z.tabs.filter(t => !t[2] || (t[2] === 'admin' ? esAdmin() : puedeInterna())).map(([v, t]) => `<button data-v="${v}" class="${v === vista ? 'on' : ''}">${t}</button>`).join('');
   $('tabs').querySelectorAll('button').forEach(b => b.onclick = () => { vista = b.dataset.v; editando = null; actMem = null; infSel = null; pintar(); window.scrollTo(0, 0) });
   const muestraT = Z.temp && vista !== 'crear';
   $('barTemp').classList.toggle('oculto', !muestraT);
@@ -1674,3 +1675,171 @@ VISTAS.proveedores = function () {
   };
 };
 document.head.insertAdjacentHTML('beforeend', '<style>.provsug{position:relative;z-index:30;margin-top:-4px;border:1px solid var(--borde,#dfe5ee);border-radius:10px;background:var(--card,#fff);box-shadow:0 8px 20px rgba(0,0,0,.15);overflow:hidden}.provsug button{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--borde,#dfe5ee);background:transparent;color:inherit;padding:9px 11px;font:inherit;cursor:pointer}.provsug button:hover{background:var(--tenue,#e7eef9)}.provsug small{display:block;color:var(--gris,#667085);font-size:12px}</style>');
+// ============================================================
+//  PALMARÉS · nacional (lo mete el administrador) e internacional (World Curling de cada deportista)
+// ============================================================
+let PALMA = [], DEP = [], palCargado = false;
+const FP = { amb: '', mod: '', temp: '', cat: '', dep: '' };
+const COMP_P = ['Campeonato de España', 'Campeonato de España 2ª división', 'Liga Norte/Sur', 'Liga España', 'Copa España', 'Campeonato de Euskal Herria', 'Otra competición'];
+const MEDP = { 1: ['🥇', 'Oro', '#c9a227', '#fff6d6'], 2: ['🥈', 'Plata', '#8f9aa8', '#f1f4f8'], 3: ['🥉', 'Bronce', '#b8733a', '#fbeee3'] };
+const posTxt = p => (+p || 0) + 'º';
+const compNom = e => { const b = e.comp === 'Otra competición' ? (e.titulo || 'Otra competición') : e.comp; return e.comp === 'Campeonato de España 2ª división' ? `Campeonato de España ${e.mod || ''} 2ª división`.replace('  ', ' ') : b + (e.mod ? ' ' + e.mod : '') };
+const depN = id => DEP.find(d => d.id === id)?.n || '¿?';
+const tempsPal = () => { const a = []; for (let y = 2004; y <= +TACT.slice(0, 4); y++) a.push(`${y}-${String(y + 1).slice(2)}`); return a.reverse() };
+async function cargarPal(forzar) {
+  if (palCargado && !forzar) return;
+  if (DEMO) { PALMA = structuredClone(window.DEMO_PAL || []); DEP = structuredClone(window.DEMO_DEP || []) }
+  else { [PALMA, DEP] = await Promise.all([lista('palmares').catch(() => []), lista('deportistas').catch(() => [])]) }
+  palCargado = true;
+}
+// ---------- internacional a partir de World Curling ----------
+const OTONO = ['ECC', 'ECCA', 'ECCB', 'ECCC', 'EMCC', 'WMXCC', 'WMDQE', 'POQE', 'OQE', 'PACC', 'EJCC'];
+const tempDeAnio = (y, s) => { y = +y; const ot = OTONO.includes((s || '').toUpperCase()); return ot ? `${y}-${String(y + 1).slice(2)}` : `${y - 1}-${String(y).slice(2)}` };
+const modWCF = (ev, d) => { const s = (ev.siglas || '').toUpperCase(), n = (ev.evento || '').toLowerCase(); if (/^m$/i.test(ev.pos || '') || /md|mixed doubles|dobles/.test(s.toLowerCase() + ' ' + n)) return 'Dobles mixto'; if (/mx|emcc|mixed/.test(s.toLowerCase() + ' ' + n)) return 'Mixto'; return (d.wcfData?.genero || '').toLowerCase().startsWith('f') ? 'Femenino' : 'Masculino' };
+const catWCF = ev => /junior|júnior|wjcc|ejcc|wjbcc/i.test((ev.evento || '') + ' ' + (ev.siglas || '')) ? 'Júnior' : 'Absoluta';
+function intEventos() { // eventos internacionales de todos los deportistas, agrupando a compañeros del mismo equipo
+  const M = new Map();
+  DEP.forEach(d => (d.wcfData?.campeonatos || []).forEach(ev => { const k = `${ev.anio}|${(ev.siglas || ev.evento || '').toUpperCase()}|${ev.ranking}`; const o = M.get(k) || { anio: +ev.anio, evento: ev.evento, siglas: ev.siglas, ranking: +ev.ranking || null, mod: modWCF(ev, d), cat: catWCF(ev), temp: tempDeAnio(ev.anio, ev.siglas), deps: [] }; o.deps.push({ id: d.id, n: d.n, pos: ev.pos, record: ev.record, club: ev.club }); M.set(k, o) }));
+  return [...M.values()].sort((a, b) => b.anio - a.anio || (a.ranking || 99) - (b.ranking || 99));
+}
+const pasaFiltro = (e, F, ambito) => (!F.amb || F.amb === ambito) && (!F.mod || e.mod === F.mod) && (!F.temp || e.temp === F.temp) && (!F.cat || (e.cat || 'Absoluta') === F.cat);
+// ---------- vista principal ----------
+document.head.insertAdjacentHTML('beforeend', `<style>
+.palhero{background:linear-gradient(150deg,#163a75,#1f4e9c 55%,#2b63b8);color:#fff;border-radius:18px;padding:18px;margin-bottom:12px;text-align:center}
+.palhero h2{color:#fff;margin:0 0 4px}.palhero small{opacity:.85}
+.medallero{display:flex;justify-content:center;gap:10px;margin-top:12px;flex-wrap:wrap}.medallero div{background:rgba(255,255,255,.13);border-radius:14px;padding:8px 14px;min-width:78px}.medallero b{display:block;font-size:28px;line-height:1.1}.medallero span{font-size:22px}
+.palfil{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+.palseg{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}.palseg button{border:1.5px solid var(--borde,#dfe5ee);background:#fff;color:inherit;border-radius:999px;padding:6px 12px;font:inherit;font-weight:700;cursor:pointer}.palseg button.on{background:var(--azt,#1f4e9c);border-color:var(--azt,#1f4e9c);color:#fff}
+.paltemp{margin:16px 0 6px;font-weight:800;color:var(--azt,#1f4e9c);font-size:17px;display:flex;align-items:center;gap:8px}.paltemp::after{content:'';flex:1;height:2px;background:var(--borde,#dfe5ee)}
+.palres{display:flex;gap:10px;align-items:center;border:1px solid var(--borde,#dfe5ee);border-radius:12px;padding:9px 11px;margin:6px 0;background:#fff}
+.palres .med{font-size:30px;line-height:1;flex:none;width:38px;text-align:center}.palres .pos{font-size:17px;font-weight:800;color:var(--gris,#5f6b7a);flex:none;width:38px;text-align:center}
+.palres b{display:block}.palres small{color:var(--gris,#5f6b7a)}
+.palres.podio{border-width:2px;box-shadow:0 3px 10px rgba(0,0,0,.08)}.palres.podio b{font-size:16px}
+.palres .palequipo{font-size:12.5px;color:#334;margin-top:2px}
+.tblmed td,.tblmed th{text-align:center}.tblmed td:first-child,.tblmed th:first-child{text-align:left}
+.depcard{display:flex;gap:12px;align-items:center}.depav{width:54px;height:54px;border-radius:50%;background:var(--azt,#1f4e9c);color:#fff;display:grid;place-items:center;font-weight:800;font-size:20px;flex:none}
+</style>`);
+function resHTML(e, intl) {
+  const p = intl ? e.ranking : +e.pos, m = MEDP[p], eq = intl ? e.deps.map(d => `${esc(d.n)}${d.pos ? ` (${esc(d.pos)})` : ''}${d.record ? ' · ' + esc(d.record) : ''}`).join(', ') : (e.jug || []).map(depN).map(esc).join(', ');
+  return `<div class="palres ${m ? 'podio' : ''}" style="${m ? `border-color:${m[2]};background:${m[3]}` : ''}">${m ? `<span class="med" title="${m[1]}">${m[0]}</span>` : `<span class="pos">${p ? posTxt(p) : '—'}</span>`}<div style="flex:1;min-width:0"><b>${esc(intl ? `${e.evento}${e.siglas ? ' (' + e.siglas + ')' : ''}` : compNom(e))}</b><small>${intl ? e.anio + ' · ' : ''}${esc(e.mod || 'Varias modalidades')} · ${esc(e.cat || 'Absoluta')}${m ? ` · <b style="display:inline;color:${m[2]}">${m[1]}</b>` : p ? ' · ' + posTxt(p) : ''}</small>${eq ? `<div class="palequipo">👥 ${eq}</div>` : ''}${!intl && e.notas ? `<div class="palequipo">${esc(e.notas)}</div>` : ''}</div></div>`;
+}
+VISTAS.palver = async function () {
+  V('<div class="card"><p class="aviso">Cargando el palmarés…</p></div>'); try { await cargarPal() } catch (e) { return V(`<div class="card"><p class="aviso">No se pudo cargar el palmarés: ${esc(e.message)}</p></div>`) }
+  const miem = puedeInterna(); if (!miem) FP.dep = '';
+  const dep = FP.dep ? DEP.find(d => d.id === FP.dep) : null;
+  let NAC = PALMA.filter(e => pasaFiltro(e, FP, 'nac') && (!dep || (e.jug || []).includes(dep.id))).sort((a, b) => b.temp.localeCompare(a.temp) || a.pos - b.pos);
+  let INT = intEventos().filter(e => pasaFiltro(e, FP, 'int') && (!dep || e.deps.some(d => d.id === dep.id)));
+  const cuenta = (l, k) => [1, 2, 3].map(p => l.filter(e => +e[k] === p).length);
+  const mN = cuenta(NAC, 'pos'), mI = cuenta(INT, 'ranking'), tot = [0, 1, 2].map(i => mN[i] + mI[i]);
+  const temps = [...new Set([...PALMA.map(e => e.temp), ...intEventos().map(e => e.temp)])].sort().reverse();
+  const grpT = l => { const g = {}; l.forEach(e => (g[e.temp] ??= []).push(e)); return Object.entries(g).sort((a, b) => b[0].localeCompare(a[0])) };
+  const porComp = {}; NAC.forEach(e => { const k = compNom(e), o = porComp[k] ??= [0, 0, 0, 0]; if (e.pos <= 3) o[e.pos - 1]++; else o[3]++ });
+  const seg = (k, ops) => `<div class="palseg">${ops.map(([v, t]) => `<button data-fp="${k}" data-v="${v}" class="${FP[k] === v ? 'on' : ''}">${t}</button>`).join('')}</div>`;
+  const wd = dep?.wcfData;
+  const html = `<div id="palRep"><div class="palhero"><img src="${LOGO}" alt="" style="width:64px;height:64px;background:#fff;border-radius:14px;padding:4px"><h2>${dep ? 'Palmarés de ' + esc(dep.n) : 'Palmarés del C.H. Txuri-Berri'}</h2><small>${[FP.amb === 'nac' ? 'Nacional' : FP.amb === 'int' ? 'Internacional' : 'Nacional e internacional', FP.mod, FP.temp && 'Temporada ' + FP.temp, FP.cat].filter(Boolean).join(' · ')}</small>
+  <div class="medallero"><div><span>🥇</span><b>${tot[0]}</b>Oros</div><div><span>🥈</span><b>${tot[1]}</b>Platas</div><div><span>🥉</span><b>${tot[2]}</b>Bronces</div><div><span>🏅</span><b>${tot[0] + tot[1] + tot[2]}</b>Podios</div></div></div>
+  ${dep ? `<div class="card"><div class="depcard"><div class="depav">${esc(dep.n.split(' ').map(x => x[0]).slice(0, 2).join(''))}</div><div><b style="font-size:18px">${esc(dep.n)}</b><div class="aviso">${dep.pers ? 'Integrante del club' : 'Deportista histórico'}${wd?.genero ? ' · ' + esc(wd.genero) : ''}${wd?.resumen ? ` · ${wd.resumen.eventos ?? '?'} campeonatos internacionales` : ''}</div>${dep.wcf ? `<a href="${esc(dep.wcf)}" target="_blank" rel="noopener">Ver en World Curling ↗</a>` : ''}</div></div></div>` : ''}
+  ${FP.amb !== 'int' ? `<div class="card"><h2 style="margin-top:0">🇪🇸 Nacional${dep ? '' : ' · del club'}</h2><p class="aviso" style="margin-top:0">${NAC.length} resultado${NAC.length === 1 ? '' : 's'} · 🥇${mN[0]} 🥈${mN[1]} 🥉${mN[2]}</p>
+    ${Object.keys(porComp).length ? `<table class="tblmed" data-hoja="Medallero nacional"><tr><th>Competición</th><th>🥇</th><th>🥈</th><th>🥉</th><th>Otros</th></tr>${Object.entries(porComp).sort((a, b) => (b[1][0] * 100 + b[1][1] * 10 + b[1][2]) - (a[1][0] * 100 + a[1][1] * 10 + a[1][2])).map(([k, v]) => `<tr><td>${esc(k)}</td><td>${v[0] || ''}</td><td>${v[1] || ''}</td><td>${v[2] || ''}</td><td>${v[3] || ''}</td></tr>`).join('')}</table>` : ''}
+    ${grpT(NAC).map(([t, l]) => `<div class="paltemp">${t}</div>${l.map(e => resHTML(e, false)).join('')}`).join('') || '<p class="aviso">Sin resultados con estos filtros.</p>'}</div>` : ''}
+  ${FP.amb !== 'nac' ? `<div class="card"><h2 style="margin-top:0">🌍 Internacional${dep ? '' : ' · deportistas del club'}</h2><p class="aviso" style="margin-top:0">${dep ? 'Resultados con la selección española o con el club, según World Curling.' : 'Resultados de los deportistas del club en campeonatos internacionales (World Curling), con la selección española o con el club.'} · 🥇${mI[0]} 🥈${mI[1]} 🥉${mI[2]}</p>
+    ${grpT(INT).map(([t, l]) => `<div class="paltemp">${t}</div>${l.map(e => resHTML(e, true)).join('')}`).join('') || `<p class="aviso">${DEP.some(d => d.wcfData) ? 'Sin resultados con estos filtros.' : 'Aún no se han importado resultados de World Curling.'}</p>`}
+    ${dep && wd?.h2h?.length ? `<h3>Head to head</h3><table data-hoja="Head to head"><tr><th>Rival</th><th class="n">Victorias</th><th class="n">Derrotas</th></tr>${wd.h2h.map(h => `<tr><td>${esc(h.rival)}</td><td class="n">${h.v ?? ''}</td><td class="n">${h.d ?? ''}</td></tr>`).join('')}</table>` : ''}
+    ${dep && wd?.entrenador?.length ? `<h3>Como entrenador</h3>${wd.entrenador.map(c => `<div class="palres"><span class="pos">${c.ranking ? posTxt(c.ranking) : '—'}</span><div><b>${esc(c.evento)}</b><small>${c.anio}</small></div></div>`).join('')}` : ''}</div>` : ''}
+  <p class="aviso" style="text-align:center">Palmarés del ${esc(CLUB.nombre || 'C.H. Txuri-Berri')} · actualizado el ${fF(HOY)}</p></div>`;
+  V(`<div class="card"><h3 style="margin-top:0">Filtros</h3>${seg('amb', [['', 'Todo'], ['nac', '🇪🇸 Nacional'], ['int', '🌍 Internacional']])}
+  <div class="palfil"><div><label for="fpMod">Modalidad</label><select id="fpMod">${opt('', 'Todas')}${MODS.map(m => opt(m, m, m === FP.mod)).join('')}</select></div>
+  <div><label for="fpTemp">Temporada</label><select id="fpTemp">${opt('', 'Todas')}${temps.map(t => opt(t, t, t === FP.temp)).join('')}</select></div>
+  <div><label for="fpCat">Categoría</label><select id="fpCat">${[['', 'Todas'], ['Absoluta', 'Absoluta'], ['Júnior', 'Júnior']].map(([v, t]) => opt(v, t, v === FP.cat)).join('')}</select></div>
+  ${miem ? `<div><label for="fpDep">Deportista</label><select id="fpDep">${opt('', 'Todo el club')}${[...DEP].sort((a, b) => a.n.localeCompare(b.n, 'es')).map(d => opt(d.id, d.n, d.id === FP.dep)).join('')}</select></div>` : ''}</div>
+  ${miem ? '<div class="botones" style="margin-top:10px"><button class="btn peq" id="bPalPDF">PDF</button><button class="btn peq verde" id="bPalXLS">Excel</button></div>' : ''}</div>${html}`);
+  document.querySelectorAll('[data-fp]').forEach(b => b.onclick = () => { FP[b.dataset.fp] = b.dataset.v; VISTAS.palver() });
+  [['fpMod', 'mod'], ['fpTemp', 'temp'], ['fpCat', 'cat'], ['fpDep', 'dep']].forEach(([i, k]) => { if ($(i)) $(i).onchange = e => { FP[k] = e.target.value; VISTAS.palver() } });
+  const nombre = `Palmares ${dep ? dep.n : 'Txuri-Berri'}${FP.temp ? ' ' + FP.temp : ''}`;
+  if ($('bPalPDF')) $('bPalPDF').onclick = () => exportarPDF(nombre, false, $('palRep'));
+  if ($('bPalXLS')) $('bPalXLS').onclick = () => {
+    const x = document.createElement('div');
+    x.innerHTML = `<table data-hoja="Nacional"><tr><th>Temporada</th><th>Competición</th><th>Modalidad</th><th>Categoría</th><th>Posición</th><th>Medalla</th><th>Equipo</th></tr>${NAC.map(e => `<tr><td>${e.temp}</td><td>${esc(compNom(e))}</td><td>${esc(e.mod || '')}</td><td>${esc(e.cat || 'Absoluta')}</td><td data-t="n" data-v="${e.pos}">${e.pos}</td><td>${MEDP[e.pos]?.[1] || ''}</td><td>${(e.jug || []).map(depN).map(esc).join(', ')}</td></tr>`).join('')}</table>
+    <table data-hoja="Internacional"><tr><th>Año</th><th>Temporada</th><th>Campeonato</th><th>Siglas</th><th>Modalidad</th><th>Ranking</th><th>Medalla</th><th>Deportistas (posición · balance)</th></tr>${INT.map(e => `<tr><td data-t="n" data-v="${e.anio}">${e.anio}</td><td>${e.temp}</td><td>${esc(e.evento)}</td><td>${esc(e.siglas || '')}</td><td>${esc(e.mod)}</td><td data-t="n" data-v="${e.ranking || ''}">${e.ranking || ''}</td><td>${MEDP[e.ranking]?.[1] || ''}</td><td>${e.deps.map(d => `${esc(d.n)}${d.pos ? ' (' + esc(d.pos) + ')' : ''}${d.record ? ' · ' + esc(d.record) : ''}`).join('; ')}</td></tr>`).join('')}</table>
+    ${$('palRep').querySelector('[data-hoja="Medallero nacional"]')?.outerHTML || ''}${$('palRep').querySelector('[data-hoja="Head to head"]')?.outerHTML || ''}`;
+    exportarExcel(nombre, null, x);
+  };
+};
+// ---------- administración: resultados nacionales ----------
+let palEd = null;
+const HIST_PAL = [
+  ['Campeonato de España', 'Femenino', { '2020-21': [2], '2019-20': [1], '2018-19': [1], '2017-18': [1], '2016-17': [1], '2015-16': [1], '2014-15': [2], '2013-14': [1], '2012-13': [2], '2011-12': [2], '2010-11': [1], '2009-10': [3] }],
+  ['Campeonato de España', 'Masculino', { '2020-21': [1], '2019-20': [1], '2018-19': [1], '2017-18': [1], '2016-17': [1], '2014-15': [1], '2012-13': [1] }],
+  ['Campeonato de España 2ª división', 'Masculino', { '2015-16': [2], '2014-15': [2], '2010-11': [1] }],
+  ['Campeonato de España', 'Mixto', { '2021-22': [1, 3], '2020-21': [1, 3], '2018-19': [1, 3], '2017-18': [1], '2016-17': [1, 3], '2015-16': [3], '2014-15': [1, 3], '2013-14': [2], '2012-13': [2, 3], '2011-12': [1], '2009-10': [3] }],
+  ['Campeonato de España', 'Dobles mixto', { '2020-21': [1], '2019-20': [1], '2018-19': [1, 2], '2017-18': [2], '2016-17': [2, 3], '2015-16': [2, 3], '2014-15': [2, 3], '2013-14': [2, 3], '2012-13': [2, 3], '2011-12': [2] }],
+  ['Liga Norte/Sur', '', { '2018-19': [1, 2], '2017-18': [1], '2016-17': [1], '2015-16': [3] }],
+  ['Liga España', '', { '2021-22': [1], '2017-18': [2], '2016-17': [1], '2015-16': [1] }],
+  ['Copa España', '', { '2017-18': [1], '2016-17': [2, 3] }]];
+VISTAS.paledit = async function () {
+  if (!esAdmin()) return V('<div class="card"><p class="aviso">Solo los administradores editan el palmarés.</p></div>');
+  await cargarPal();
+  const e = palEd, deps = [...DEP].sort((a, b) => a.n.localeCompare(b.n, 'es'));
+  const L = [...PALMA].sort((a, b) => b.temp.localeCompare(a.temp) || compNom(a).localeCompare(compNom(b), 'es') || a.pos - b.pos);
+  V(`${e ? `<div class="card" style="border-left:5px solid var(--azt)"><h2 style="margin-top:0">${e.id ? 'Editar resultado' : 'Nuevo resultado nacional'}</h2><div class="g2">
+  <div><label for="pcC">Competición</label><select id="pcC">${COMP_P.map(c => opt(c, c, c === e.comp)).join('')}</select></div>
+  <div id="pcTW"><label for="pcT">Título de la competición</label><input id="pcT" value="${esc(e.titulo || '')}" placeholder="Ej.: Torneo Internacional de Donostia"></div>
+  <div><label for="pcM">Modalidad</label><select id="pcM">${opt('', '— Sin modalidad (Liga, Copa…) —')}${MODS.map(m => opt(m, m, m === e.mod)).join('')}</select></div>
+  <div><label for="pcCat">Categoría</label><select id="pcCat">${['Absoluta', 'Júnior'].map(c => opt(c, c, c === (e.cat || 'Absoluta'))).join('')}</select></div>
+  <div><label for="pcTe">Temporada</label><select id="pcTe">${tempsPal().map(t => opt(t, t, t === e.temp)).join('')}</select></div>
+  <div><label for="pcP">Posición <b style="color:var(--rojo)">*</b></label><input id="pcP" type="number" min="1" value="${e.pos || ''}" placeholder="1, 2, 3…"></div></div>
+  <label>Equipo (opcional)</label><div class="mods" id="pcJ">${deps.map(d => `<label class="modck"><input type="checkbox" value="${d.id}" ${(e.jug || []).includes(d.id) ? 'checked' : ''}> ${esc(d.n)}</label>`).join('') || '<span class="aviso">Aún no hay deportistas: añádelos en la pestaña Deportistas.</span>'}</div>
+  <label for="pcN">Notas</label><input id="pcN" value="${esc(e.notas || '')}">
+  <div class="botones"><button class="btn sec" id="pcX">Cancelar</button>${e.id ? '<button class="btn rojo" id="pcB">Borrar</button>' : ''}<button class="btn" id="pcOk">Guardar</button></div></div>` : ''}
+  <div class="card"><h2 style="margin-top:0">Palmarés nacional (${PALMA.length})</h2><div class="botones" style="margin-top:0"><button class="btn" id="pcNew">+ Añadir resultado</button>${PALMA.length ? '' : '<button class="btn verde" id="pcHist">Cargar histórico 2004-2022 (67 medallas)</button>'}</div>
+  ${L.map(x => `<div class="item click" data-pc="${x.id}" style="border-left:5px solid ${MEDP[x.pos]?.[2] || 'var(--borde)'}"><div class="l1"><span>${MEDP[x.pos]?.[0] || posTxt(x.pos)} ${esc(compNom(x))}</span><span>${x.temp}</span></div><div class="l2">${esc(x.cat || 'Absoluta')} · ${(x.jug || []).length ? (x.jug || []).map(depN).map(esc).join(', ') : '<span style="color:var(--naranja,#e66a00)">Sin jugadores</span>'}</div></div>`).join('') || '<p class="aviso">Sin resultados todavía.</p>'}</div>`);
+  if ($('pcNew')) $('pcNew').onclick = () => { palEd = { comp: 'Campeonato de España', mod: '', cat: 'Absoluta', temp: TACT, pos: '', jug: [] }; VISTAS.paledit(); window.scrollTo(0, 0) };
+  document.querySelectorAll('[data-pc]').forEach(x => x.onclick = () => { palEd = { ...PALMA.find(p => p.id === x.dataset.pc) }; VISTAS.paledit(); window.scrollTo(0, 0) });
+  if ($('pcHist')) $('pcHist').onclick = async () => {
+    if (!await confirmar('Se cargarán los 67 resultados del palmarés 2004-2022 (Campeonatos de España, Liga y Copa), sin jugadores. ¿Continuar?')) return;
+    const nuevos = []; HIST_PAL.forEach(([comp, mod, T]) => Object.entries(T).forEach(([temp, ps]) => ps.forEach(pos => nuevos.push({ id: nid(), comp, mod, cat: 'Absoluta', temp, pos, jug: [], notas: '', en: new Date().toISOString(), por: usuario.nombre }))));
+    try { for (const n of nuevos) await guardar('palmares', n); PALMA.push(...nuevos); toast(`${nuevos.length} resultados cargados`); VISTAS.paledit() } catch (er) { fallo(er) }
+  };
+  if (!e) return;
+  const tw = () => $('pcTW').classList.toggle('oculto', $('pcC').value !== 'Otra competición'); tw(); $('pcC').onchange = tw;
+  $('pcX').onclick = () => { palEd = null; VISTAS.paledit() };
+  if ($('pcB')) $('pcB').onclick = async () => { if (!await confirmar(`¿Borrar «${esc(compNom(e))} ${e.temp} · ${posTxt(e.pos)}»?`, 'Borrar', 'Cancelar', 'rojo')) return; if (!await confirmar('Segunda confirmación.', 'Borrar', 'Cancelar', 'rojo')) return; try { await borrar('palmares', e.id); PALMA = PALMA.filter(p => p.id !== e.id); palEd = null; toast('Resultado borrado'); VISTAS.paledit() } catch (er) { fallo(er) } };
+  $('pcOk').onclick = async () => {
+    const pos = parseInt($('pcP').value, 10); if (!pos || pos < 1) return toast('La posición es obligatoria');
+    if ($('pcC').value === 'Otra competición' && !$('pcT').value.trim()) return toast('Escribe el título de la competición');
+    const o = { ...e, id: e.id || nid(), comp: $('pcC').value, titulo: $('pcT').value.trim(), mod: $('pcM').value, cat: $('pcCat').value, temp: $('pcTe').value, pos, jug: leerMods('pcJ'), notas: $('pcN').value.trim(), en: e.en || new Date().toISOString(), por: e.por || usuario.nombre };
+    try { await guardar('palmares', o); const k = PALMA.findIndex(p => p.id === o.id); if (k >= 0) PALMA[k] = o; else PALMA.push(o); palEd = null; toast(MEDP[pos] ? `${MEDP[pos][0]} ¡Guardado!` : 'Resultado guardado'); VISTAS.paledit() } catch (er) { fallo(er) }
+  };
+};
+// ---------- administración: deportistas y World Curling ----------
+let depEd = null;
+VISTAS.paldep = async function () {
+  if (!esAdmin()) return V('<div class="card"><p class="aviso">Solo los administradores editan los deportistas.</p></div>');
+  await cargarPal();
+  const d = depEd, libres = PERS.filter(p => !DEP.some(x => x.pers === p.id)).sort((a, b) => a.n.localeCompare(b.n, 'es'));
+  V(`${d ? `<div class="card" style="border-left:5px solid var(--azt)"><h2 style="margin-top:0">${d.id ? esc(d.n) : 'Nuevo deportista histórico'}</h2>
+  <label for="dpN">Nombre y apellidos</label><input id="dpN" value="${esc(d.n || '')}" ${d.pers ? 'disabled' : ''}>${d.pers ? '<p class="aviso">Integrante actual del club (el nombre se cambia en Integrantes y cuotas).</p>' : ''}
+  <label for="dpW">Enlace de World Curling</label><input id="dpW" value="${esc(d.wcf || '')}" placeholder="https://results.worldcurling.org/Person/Details/6741">
+  <p class="aviso">${d.wcfData ? `Importado el ${fF((d.wcfData.en || '').slice(0, 10))}: ${(d.wcfData.campeonatos || []).length} campeonatos · 🥇${d.wcfData.resumen?.oro ?? '?'} 🥈${d.wcfData.resumen?.plata ?? '?'} 🥉${d.wcfData.resumen?.bronce ?? '?'}` : 'Sin datos de World Curling todavía.'}</p>
+  <div class="botones"><button class="btn sec" id="dpX">Cerrar</button>${d.id ? '<button class="btn rojo" id="dpB">Borrar</button>' : ''}<button class="btn verde" id="dpI" ${d.id ? '' : 'disabled'}>🌍 Importar de World Curling</button><button class="btn" id="dpOk">Guardar</button></div></div>` : ''}
+  <div class="card"><h2 style="margin-top:0">Deportistas del palmarés (${DEP.length})</h2><p class="aviso" style="margin-top:0">Integrantes actuales e históricos que aparecen en los equipos del palmarés. A cada uno se le puede poner su enlace de World Curling para su palmarés internacional.</p>
+  <div class="g2"><div><label for="dpAdd">Añadir integrante actual</label><select id="dpAdd">${opt('', '— Elegir —')}${libres.map(p => opt(p.id, p.n)).join('')}</select></div><div style="align-self:end"><button class="btn sec" id="dpHist" style="width:100%">+ Deportista histórico</button></div></div>
+  ${libres.length ? `<button class="btn sec peq" id="dpTodos" style="margin-top:8px">Añadir los ${libres.filter(p => p.juega !== false).length} integrantes que juegan</button>` : ''}
+  ${[...DEP].sort((a, b) => a.n.localeCompare(b.n, 'es')).map(x => { const n = PALMA.filter(p => (p.jug || []).includes(x.id)).length; return `<div class="item click" data-dp="${x.id}"><div class="l1"><span>${esc(x.n)}</span><span>${x.pers ? '<span class="chip ok">Actual</span>' : '<span class="chip">Histórico</span>'}</span></div><div class="l2">${n} resultado${n === 1 ? '' : 's'} nacional${n === 1 ? '' : 'es'} · ${x.wcfData ? `🌍 ${(x.wcfData.campeonatos || []).length} internacionales` : x.wcf ? '🌍 enlace sin importar' : 'sin enlace de World Curling'}</div></div>` }).join('') || '<p class="aviso">Sin deportistas todavía.</p>'}</div>`);
+  const nuevoDep = p => ({ id: 'dep_' + (p ? p.id : nid()), n: p ? p.n : '', pers: p ? p.id : '', wcf: '', wcfData: null });
+  $('dpAdd').onchange = async e => { const p = PERS.find(x => x.id === e.target.value); if (!p) return; const o = nuevoDep(p); try { await guardar('deportistas', o); DEP.push(o); depEd = o; VISTAS.paldep(); window.scrollTo(0, 0) } catch (er) { fallo(er) } };
+  if ($('dpTodos')) $('dpTodos').onclick = async () => { const ps = libres.filter(p => p.juega !== false); if (!await confirmar(`¿Añadir ${ps.length} integrantes como deportistas del palmarés?`)) return; try { for (const p of ps) { const o = nuevoDep(p); await guardar('deportistas', o); DEP.push(o) } toast('Deportistas añadidos'); VISTAS.paldep() } catch (er) { fallo(er) } };
+  $('dpHist').onclick = () => { depEd = nuevoDep(null); VISTAS.paldep(); window.scrollTo(0, 0) };
+  document.querySelectorAll('[data-dp]').forEach(x => x.onclick = () => { depEd = DEP.find(y => y.id === x.dataset.dp); VISTAS.paldep(); window.scrollTo(0, 0) });
+  if (!d) return;
+  $('dpX').onclick = () => { depEd = null; VISTAS.paldep() };
+  const leerForm = () => ({ ...d, n: d.pers ? (PERS.find(p => p.id === d.pers)?.n || d.n) : $('dpN').value.trim(), wcf: $('dpW').value.trim() });
+  $('dpOk').onclick = async () => { const o = leerForm(); if (!o.n) return toast('Escribe el nombre'); if (o.wcf && !/^https:\/\/results\.worldcurling\.org\/Person\/Details\/\d+/i.test(o.wcf)) return toast('El enlace debe ser de results.worldcurling.org/Person/Details/…'); try { await guardar('deportistas', o); const k = DEP.findIndex(x => x.id === o.id); if (k >= 0) DEP[k] = o; else DEP.push(o); depEd = o; toast('Deportista guardado'); VISTAS.paldep() } catch (er) { fallo(er) } };
+  if ($('dpB')) $('dpB').onclick = async () => { const n = PALMA.filter(p => (p.jug || []).includes(d.id)).length; if (!await confirmar(`¿Borrar a ${esc(d.n)} del palmarés?${n ? ` Desaparecerá de ${n} equipo${n === 1 ? '' : 's'}.` : ''}`, 'Borrar', 'Cancelar', 'rojo')) return; if (!await confirmar('Segunda confirmación.', 'Borrar', 'Cancelar', 'rojo')) return; try { await borrar('deportistas', d.id); DEP = DEP.filter(x => x.id !== d.id); for (const p of PALMA.filter(p => (p.jug || []).includes(d.id))) { p.jug = p.jug.filter(j => j !== d.id); await guardar('palmares', p) } depEd = null; toast('Deportista borrado'); VISTAS.paldep() } catch (er) { fallo(er) } };
+  $('dpI').onclick = async () => {
+    const o = leerForm(); if (!/^https:\/\/results\.worldcurling\.org\/Person\/Details\/\d+/i.test(o.wcf)) return toast('Pega primero el enlace de World Curling (results.worldcurling.org/Person/Details/…)');
+    $('dpI').disabled = true; $('dpI').textContent = 'Leyendo World Curling…';
+    try { const r = await script({ accion: 'leerWCF', url: o.wcf }, 120); o.wcfData = { ...r.datos, en: new Date().toISOString() }; await guardar('deportistas', o); const k = DEP.findIndex(x => x.id === o.id); DEP[k] = o; depEd = o; const c = o.wcfData; toast(`Importados ${(c.campeonatos || []).length} campeonatos`); VISTAS.paldep() }
+    catch (er) { toast('No se pudo importar: ' + er.message); $('dpI').disabled = false; $('dpI').textContent = '🌍 Importar de World Curling' }
+  };
+};
