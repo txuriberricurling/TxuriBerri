@@ -109,7 +109,7 @@ let _ixP = null;
 let usuario = null, rol = 'usuario';
 const cg = n => CFG.gasto.find(c => c.n === n) || CFG.gasto.at(-1);
 const ci = n => CFG.ingreso.find(c => c.n === n) || CFG.ingreso.at(-1);
-const esPrincipal = () => (usuario?.email || '').toLowerCase() === CONFIG.adminPrincipal.toLowerCase();
+const esPrincipal = () => (usuario?.email || '').toLowerCase() === CONFIG.adminPrincipal.toLowerCase() && (DEMO || !!fb?.auth?.currentUser?.emailVerified);
 // la cuenta principal del club no crea registros (así cada registro queda a nombre de una persona real); sí puede editarlos y conciliarlos
 const puedeCrearReg = () => editable() && !esPrincipal();
 const AVISO_PRINC = 'La cuenta principal del club no crea registros nuevos: así cada registro queda a nombre de una persona real. Entra con tu cuenta personal para crearlos. Con esta cuenta puedes revisar, editar, corregir y conciliar los registros de todos.';
@@ -170,7 +170,7 @@ async function iniciar() {
   $('bCrear').onclick = async () => {
     if ($('bloqueNombre').classList.contains('oculto')) { $('bloqueNombre').classList.remove('oculto'); $('bCrear').textContent = 'Confirmar registro'; $('lNombre').focus(); return }
     if (!$('lNombre').value.trim()) return toast('Escribe tu nombre');
-    try { const c = await fb.createUserWithEmailAndPassword(fb.auth, $('lEmail').value.trim(), $('lPass').value); await fb.updateProfile(c.user, { displayName: $('lNombre').value.trim() }); await perfil(c.user) } catch (e) { toast(errAuth(e)) }
+    try { const c = await fb.createUserWithEmailAndPassword(fb.auth, $('lEmail').value.trim(), $('lPass').value); await fb.updateProfile(c.user, { displayName: $('lNombre').value.trim() }); try { await fb.sendEmailVerification(c.user); toast('Te hemos enviado un correo para verificar tu cuenta') } catch (er) { } await perfil(c.user) } catch (e) { toast(errAuth(e)) }
   };
   $('bGoogle').onclick = async () => { try { await fb.signInWithPopup(fb.auth, new fb.GoogleAuthProvider()) } catch (e) { toast(errAuth(e)) } };
   $('bOlvido').onclick = async e => { e.preventDefault(); const em = $('lEmail').value.trim(); if (!em) return toast('Escribe tu correo arriba'); try { await fb.sendPasswordResetEmail(fb.auth, em); toast('Te hemos enviado un correo para cambiarla') } catch (er) { toast(errAuth(er)) } };
@@ -189,9 +189,9 @@ async function iniciar() {
 }
 async function perfil(u) {
   const ref = fb.doc(fb.db, 'usuarios', u.uid); const s = await fb.getDoc(ref);
-  if (s.exists()) return s.data();
-  const princ = (u.email || '').toLowerCase() === CONFIG.adminPrincipal.toLowerCase();
-  const d = { nombre: $('lNombre').value.trim() || u.displayName || u.email, email: u.email, rol: princ ? 'admin' : 'usuario', creado: new Date().toISOString() };
+  if (s.exists()) { const d = s.data(); if (d.verificado !== !!u.emailVerified) { try { await fb.updateDoc(ref, { verificado: !!u.emailVerified }); d.verificado = !!u.emailVerified } catch (e) { } } return d }
+  const princ = (u.email || '').toLowerCase() === CONFIG.adminPrincipal.toLowerCase() && u.emailVerified;
+  const d = { nombre: $('lNombre').value.trim() || u.displayName || u.email, email: u.email, rol: princ ? 'admin' : 'usuario', verificado: !!u.emailVerified, creado: new Date().toISOString() };
   await fb.setDoc(ref, d); return d;
 }
 function errAuth(e) { const c = e.code || ''; if (/invalid-credential|wrong-password|user-not-found/.test(c)) return 'Correo o contraseña incorrectos'; if (c.includes('email-already')) return 'Ese correo ya está registrado'; if (c.includes('weak-password')) return 'La contraseña debe tener al menos 6 caracteres'; if (c.includes('invalid-email')) return 'Correo no válido'; if (c.includes('popup')) return 'Se cerró la ventana de Google'; if (c.includes('unauthorized-domain')) return 'Dominio no autorizado en Firebase (ver guía)'; return 'Error: ' + (e.message || c) }
@@ -385,7 +385,7 @@ async function visor(fuente, titulo = '') {
       el.dataset.pdf = '1';
       await cargarJS('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js');
       pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-      const doc = await pdfjsLib.getDocument({ data: bytes }).promise; vin.innerHTML = '';
+      const doc = await pdfjsLib.getDocument({ data: bytes, isEvalSupported: false }).promise; vin.innerHTML = '';
       const p1 = await doc.getPage(1), v1 = p1.getViewport({ scale: 1 }); natW = v1.width; natH = v1.height; ajustar(false);
       const esc2 = Math.min(4, Math.max(2, (vz.clientWidth * (window.devicePixelRatio || 1) * 1.6) / v1.width));
       for (let i = 1; i <= Math.min(doc.numPages, 30); i++) { if (!el.isConnected) return; const pg = i === 1 ? p1 : await doc.getPage(i), vp = pg.getViewport({ scale: esc2 }), c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height; vin.appendChild(c); await pg.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise }
@@ -699,7 +699,7 @@ const tapar = t => (t ?? '').toString().replace(/\d{12,19}/g, n => '···' + n.
 async function pdfAFilas(file) {
   await cargarJS('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js');
   pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-  const doc = await pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise, it = [];
+  const doc = await pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false }).promise, it = [];
   for (let p = 1; p <= doc.numPages; p++) { const pg = await doc.getPage(p), h = pg.getViewport({ scale: 1 }).height; (await pg.getTextContent()).items.forEach(x => { const t = x.str.trim(); if (t) it.push({ p, x: x.transform[4], r: x.transform[4] + x.width, y: h - x.transform[5], t }) }) }
   if (!it.length) throw new Error('este PDF no tiene texto (parece escaneado). Descarga el extracto en PDF desde la banca online del Sabadell, o usa el Excel');
   const meta = k => { const e = it.find(x => new RegExp('^' + k, 'i').test(x.t)); if (!e) return ''; const v = e.t.replace(new RegExp('^' + k + '\\s*:?\\s*', 'i'), ''); return v || (it.filter(x => x.p === e.p && Math.abs(x.y - e.y) < 3 && x.x > e.r).sort((a, b) => a.x - b.x)[0]?.t || '') };
@@ -1015,7 +1015,7 @@ async function excelRegs(l, nombre) {
   XS.writeFile(wb, nombre.replace(/[^\w\- ]+/g, '_') + '.xlsx');
 }
 function csvRegs(l, nombre) {
-  const q = v => { const s = String(v ?? ''); return /[;"\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s };
+  const q = v => { let s = String(v ?? ''); if (/^[=+@\t\r]/.test(s) || (/^-/.test(s) && !/^-?[\d.,]+$/.test(s))) s = "'" + s; return /[;"\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s };
   const val = (r, fn, ty, c) => { const v = fn(r); if (ty === 'f') return v ? fF(v) : ''; if (ty === 'n' && v !== '') return ((r.mov === 'gasto' && c === 14 ? -1 : 1) * v).toFixed(2).replace('.', ','); return v };
   const txt = '\ufeff' + [COLS_R.map(c => q(c[0])).join(';'), ...l.map(r => COLS_R.map(([, fn, ty], c) => q(val(r, fn, ty, c))).join(';'))].join('\r\n');
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'text/csv;charset=utf-8' })); a.download = nombre.replace(/[^\w\- ]+/g, '_') + '.csv'; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove() }, 2000);
@@ -1405,7 +1405,7 @@ VISTAS.cuadricula = function () {
     const ym = $('mIng').value; const tot = r2(so.reduce((s, p) => s + (C.pagos[p.id]?.[ym]?.p ? C.pagos[p.id][ym].imp : 0), 0)); if (!tot) return toast('Ese mes no hay cuotas cobradas');
     const f = HOY.slice(0, 7) === ym ? HOY : ym + '-' + String(new Date(+ym.slice(0, 4), +ym.slice(5, 7), 0).getDate()).padStart(2, '0');
     const prev = REG.find(r => r.id === C.ing[ym]); if (!prev && esPrincipal()) return dialogo(`<p>${AVISO_PRINC}</p>`, [{ t: 'Entendido', v: true }]);
-    const o = { ...(prev || { id: nid(), estado: 'pendiente', por: { uid: usuario.uid, nombre: usuario.nombre }, en: new Date().toISOString() }), mov: 'ingreso', act: 'sinevento-' + temp, just: 'Recibo', conc: 'Cuotas socios y deportistas', tipo: `Cuotas ${nomMes(ym)} ${ym.slice(0, 4)}`, num: '', f, fp: f, prov: 'Socios del club', marca: '', cif: '', base: tot, ivaC: 0, moneda: 'EUR', total: tot, medio: '', u4: '', nombreTit: 'Club', personal: false, notas: 'Generado desde Cuotas' };
+    const o = { ...(prev || { id: nid(), estado: 'pendiente', por: prev?.por || porYo(), en: new Date().toISOString() }), mov: 'ingreso', act: 'sinevento-' + temp, just: 'Recibo', conc: 'Cuotas socios y deportistas', tipo: `Cuotas ${nomMes(ym)} ${ym.slice(0, 4)}`, num: '', f, fp: f, prov: 'Socios del club', marca: '', cif: '', base: tot, ivaC: 0, moneda: 'EUR', total: tot, medio: '', u4: '', nombreTit: 'Club', personal: false, notas: 'Generado desde Cuotas' };
     try { await guardar('registros', o); if (!prev) REG.push(o); else Object.assign(prev, o); C.ing[ym] = o.id; await guardar('cuotas', { id: temp, ...C }); toast('Ingreso de cuotas guardado en Gestión'); VISTAS.cuadricula() } catch (e) { fallo(e) }
   };
 };
@@ -1425,7 +1425,7 @@ VISTAS.usuarios = async function () {
   const adm = esAdmin();
   V(`<div class="card"><h2>Usuarios y roles</h2><p class="aviso" style="margin-top:0">🔗 Vincula cada usuario con su <b>integrante del club</b>: así sus registros salen con su nombre completo y el seguro reconoce sus datos.<br><b>Usuario</b>: solo la parte pública · <b>Miembro</b>: entra en Gestión, Memorias, Cuotas y Ajustes (solo lectura) · <b>Administrador</b>: además cambia los ajustes y da o quita el rol de miembro. Solo la cuenta del club (${esc(CONFIG.adminPrincipal)}) nombra administradores.</p>
   ${USR.sort((a, b) => (a.rol === 'admin' ? 0 : a.rol === 'miembro' ? 1 : 2) - (b.rol === 'admin' ? 0 : b.rol === 'miembro' ? 1 : 2) || (a.nombre || '').localeCompare(b.nombre || '', 'es')).map(u => { const princ = (u.email || '').toLowerCase() === CONFIG.adminPrincipal.toLowerCase(); const puede = adm && !princ && u.id !== usuario.uid && (esPrincipal() || u.rol !== 'admin'); const pv = persDeUid(u.id), sug = !pv && !princ ? PERS.find(p => !p.uid && ((p.email && p.email.toLowerCase() === (u.email || '').toLowerCase()) || (u.nombre && nP(p.n).startsWith(nP(u.nombre))))) : null;
-    return `<div class="item"><div class="l1"><span>${esc(u.nombre)}</span>${princ ? '<span class="chip ok">Administrador principal</span>' : `<select data-u="${u.id}" style="width:auto;padding:5px" ${puede ? '' : 'disabled'} aria-label="Rol">${['usuario', 'miembro', ...(esPrincipal() || u.rol === 'admin' ? ['admin'] : [])].map(r => opt(r, NOMROL[r], r === (u.rol || 'usuario'))).join('')}</select>`}</div><div class="l2">${esc(u.email)}${u.id === usuario.uid ? ' · tú' : ''}${esPrincipal() && !princ ? ` · <a href="#" data-du="${u.id}" style="color:var(--rojo)">Eliminar</a>` : ''}</div>
+    return `<div class="item"><div class="l1"><span>${esc(u.nombre)}</span>${princ ? '<span class="chip ok">Administrador principal</span>' : `<select data-u="${u.id}" style="width:auto;padding:5px" ${puede ? '' : 'disabled'} aria-label="Rol">${['usuario', 'miembro', ...(esPrincipal() || u.rol === 'admin' ? ['admin'] : [])].map(r => opt(r, NOMROL[r], r === (u.rol || 'usuario'))).join('')}</select>`}</div><div class="l2">${esc(u.email)}${u.verificado ? '' : ' <span class="chip pend" title="No se le puede dar acceso de miembro hasta que verifique su correo">correo sin verificar</span>'}${u.id === usuario.uid ? ' · tú' : ''}${esPrincipal() && !princ ? ` · <a href="#" data-du="${u.id}" style="color:var(--rojo)">Eliminar</a>` : ''}</div>
     ${princ ? '<div class="l2">Cuenta del club: no se vincula a ningún integrante.</div>' : `<div class="vinc"><label for="vp_${u.id}">🔗 Integrante del club</label><select id="vp_${u.id}" data-vp="${u.id}" ${adm ? '' : 'disabled'}>${opt('', '— Sin vincular —')}${[...PERS].filter(p => !p.uid || p.uid === u.id || !USR.some(x => x.id === p.uid)).sort((a, b) => a.n.localeCompare(b.n, 'es')).map(p => opt(p.id, p.n + (p.dni ? ' · ' + p.dni : ''), p.id === pv?.id)).join('')}</select>${pv ? '<span class="chip ok">Vinculado</span>' : `<span class="chip pend">Sin vincular</span>${sug && adm ? ` <a href="#" data-sug="${u.id}|${sug.id}">¿Es ${esc(sug.n)}? Vincular</a>` : ''}`}</div>`}</div>` }).join('') || '<p class="aviso">Sin usuarios.</p>'}</div>`);
   document.querySelectorAll('[data-du]').forEach(x => x.onclick = async e => { e.preventDefault(); const u = USR.find(y => y.id === x.dataset.du); if (!await confirmar(`¿Eliminar el perfil de ${esc(u.nombre)}? Perderá su rol; si vuelve a entrar, quedará como Usuario.`, 'Eliminar', 'Cancelar', 'rojo')) return; if (!await confirmar('Segunda confirmación.', 'Eliminar', 'Cancelar', 'rojo')) return; try { await borrar('usuarios', u.id); VISTAS.usuarios() } catch (er) { fallo(er) } });
   const vincular = async (uid, pid) => {
@@ -1440,7 +1440,7 @@ VISTAS.usuarios = async function () {
   };
   document.querySelectorAll('select[data-vp]').forEach(s => s.onchange = () => vincular(s.dataset.vp, s.value));
   document.querySelectorAll('[data-sug]').forEach(a => a.onclick = e => { e.preventDefault(); const [uid, pid] = a.dataset.sug.split('|'); vincular(uid, pid) });
-  document.querySelectorAll('select[data-u]').forEach(s => s.onchange = async () => { const u = USR.find(x => x.id === s.dataset.u); try { await fb.updateDoc(fb.doc(fb.db, 'usuarios', u.id), { rol: s.value }); u.rol = s.value; G('historial', { id: nid(), f: new Date().toISOString(), por: usuario.nombre, que: `Rol de ${u.nombre}: ${NOMROL[s.value]}` }); toast('Rol actualizado') } catch (e) { fallo(e); VISTAS.usuarios() } });
+  document.querySelectorAll('select[data-u]').forEach(s => s.onchange = async () => { const u = USR.find(x => x.id === s.dataset.u); if (s.value !== 'usuario' && u.rol === 'usuario' && !u.verificado) { await dialogo('<h2>Correo sin verificar</h2><p>Esta persona aún no ha verificado su correo. Por seguridad, no se le puede dar acceso a la zona interna hasta que lo verifique (debe pulsar el enlace del correo que recibió al registrarse y volver a entrar en la app).</p>', [{ t: 'Entendido', v: true }]); return VISTAS.usuarios() } try { await fb.updateDoc(fb.doc(fb.db, 'usuarios', u.id), { rol: s.value }); u.rol = s.value; G('historial', { id: nid(), f: new Date().toISOString(), por: usuario.nombre, que: `Rol de ${u.nombre}: ${NOMROL[s.value]}` }); toast('Rol actualizado') } catch (e) { fallo(e); VISTAS.usuarios() } });
 };
 VISTAS.club = function () {
   const adm = esAdmin(); const f = [['nombre', 'Nombre'], ['cif', 'CIF'], ['dir', 'Dirección'], ['cp', 'Código postal y ciudad'], ['tel', 'Teléfono'], ['email', 'Correo electrónico']];
