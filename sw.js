@@ -1,5 +1,5 @@
 // Service worker: permite instalar la app. Siempre intenta cargar la versión más nueva.
-const CACHE = 'txuriberri-v24';
+const CACHE = 'txuriberri-v25';
 const BASE = ['./', 'index.html', 'app.js', 'config.js', 'manifest.json', 'logo.png', 'icon-192.png', 'icon-512.png', 'seguro.pdf'];
 const EXTRA = ['https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js', 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(BASE.map(x => new Request(x, { cache: 'reload' }))).then(() => Promise.all(EXTRA.map(u => c.add(u).catch(() => { })))))); self.skipWaiting(); });
