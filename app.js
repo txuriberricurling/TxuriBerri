@@ -375,7 +375,7 @@ async function visor(fuente, titulo = '') {
     else if (fuente.file) { pdf = esPDF(fuente.file); if (pdf) bytes = new Uint8Array(await fuente.file.arrayBuffer()); else src = URL.createObjectURL(fuente.file) }
     else if (fuente.reg) {
       const r = fuente.reg; pdf = !!r.esPdf;
-      if (!r.fotoId && r.fotoLocal) { const d = DEMO ? null : await leerDoc('fotos', r.fotoLocal).catch(() => null); if (d?.data) src = d.data; else if (r.fotoMini) { src = r.fotoMini; soloMini = true } else return fallo2('No se encontró la foto guardada.') }
+      if (!r.fotoId && r.fotoLocal) { const d = DEMO ? null : await leerDoc('fotos', r.fotoLocal).catch(() => null); if (d?.data && /^data:application\/pdf/.test(d.data)) { pdf = true; bytes = b64aBytes(d.data.split(',')[1]) } else if (d?.data) src = d.data; else if (r.fotoMini) { src = r.fotoMini; soloMini = true } else return fallo2('No se encontró la foto guardada.') }
       else if (!r.fotoId) { if (r.fotoMini) { src = r.fotoMini; soloMini = true } else return fallo2('Este registro no tiene archivo guardado.') }
       else {
         let v = VCACHE[r.fotoId];
@@ -395,11 +395,11 @@ async function visor(fuente, titulo = '') {
     } else {
       const img = new Image(); img.alt = titulo; await new Promise((res, rej) => { img.onload = res; img.onerror = () => rej(new Error('no se pudo abrir la imagen')); img.src = src });
       vin.innerHTML = ''; vin.appendChild(img); natW = img.naturalWidth; natH = img.naturalHeight; ajustar(true);
-      if (soloMini) el.querySelector('.vbar').insertAdjacentHTML('afterend', '<div style="background:#7a5a00;color:#fff;padding:8px 12px;font-size:14px;text-align:center">⚠️ Solo existe una miniatura: la foto original no llegó a subirse a Drive. Para que se vea bien, edita el registro y vuelve a adjuntar la foto.</div>');
+      if (soloMini) el.querySelector('.vbar').insertAdjacentHTML('afterend', '<div style="background:#7a5a00;color:#fff;padding:8px 12px;font-size:14px;text-align:center">⚠️ Solo existe una miniatura: la foto original no llegó a subirse a Drive. Para que se vea bien, edita el registro y vuelve a adjuntar la foto.' + (fuente.reg?.errDrive ? ' (Motivo: ' + esc(fuente.reg.errDrive) + ')' : '') + '</div>');
     }
   } catch (e) { fallo2('No se pudo mostrar: ' + e.message) }
 }
-const tieneDoc = r => !!(r && (r.fotoId || r.fotoMini));
+const tieneDoc = r => !!(r && (r.fotoId || r.fotoMini || r.fotoLocal));
 const btnDoc = r => tieneDoc(r) ? (r.fotoMini && !r.esPdf ? `<img class="mini" src="${r.fotoMini}" alt="Ver justificante" data-doc="${r.id}">` : `<button type="button" class="bdoc" data-doc="${r.id}">${r.esPdf ? '📄 Ver PDF' : '📷 Ver foto'}</button>`) : '';
 // un solo escuchador para toda la app: cualquier [data-doc] o [data-zoomimg] abre el visor sin disparar el clic de la tarjeta
 document.addEventListener('click', e => {
@@ -427,7 +427,7 @@ function comprimir(file, max = 1600, q = .82) { return new Promise((res, rej) =>
 //  GESTIÓN · registros, formulario, actividades, presupuestos, adelantos
 // ============================================================
 const FR = { act: '', est: '', tipo: '', q: '', desde: '', hasta: '', conc: '', med: '', doc: '', por: '', prov: '' };
-const soloMini = r => !!(r.fotoMini && !r.fotoId && !r.fotoLocal && !r.esPdf);
+const soloMini = r => !r.fotoId && !r.fotoLocal && (r.esPdf || !!r.fotoMini);
 const filtrarRegs = (F, sinPor) => regsT().filter(r => (F.doc !== 'mini' || soloMini(r)) && (!F.act || r.act === F.act) && (!F.est || estadoR(r) === F.est) && (!F.tipo || r.mov === F.tipo) && (!F.desde || r.f >= F.desde) && (!F.hasta || r.f <= F.hasta) && (!F.conc || r.conc === F.conc) && (!F.med || (F.med === '-' ? !r.u4 : r.u4 === F.med)) && (!F.doc || F.doc === 'mini' || (F.doc === 'si') === tieneDoc(r)) && (!F.prov || (() => { const q = nP(F.prov), pv = provDe(r); return [r.prov, r.marca, r.cif, pv?.n, pv?.marca, ...(pv?.alias || [])].some(x => nP(x).includes(q)) })()) && (sinPor || !F.por || (r.por?.uid || 'sin') === F.por) && (!F.q || [r.prov, r.marca, r.cif, r.num, r.tipo, r.conc, r.notas].join(' ').toLowerCase().includes(F.q.toLowerCase()))).sort((a, b) => b.f.localeCompare(a.f) || (b.en || '').localeCompare(a.en || ''));
 const nFiltrosExtra = F => ['desde', 'hasta', 'conc', 'med', 'doc', 'prov'].filter(k => F[k]).length;
 function filtrosHTML(F, p) {
@@ -442,7 +442,7 @@ function filtrosHTML(F, p) {
   <div class="g2"><div><label for="${p}desde">Desde</label><input type="date" id="${p}desde" value="${F.desde}"></div><div><label for="${p}hasta">Hasta</label><input type="date" id="${p}hasta" value="${F.hasta}"></div>
   <div><label for="${p}conc">Concepto</label><select id="${p}conc">${opt('', 'Todos')}${concs.map(c => opt(c, c, c === F.conc)).join('')}</select></div>
   <div><label for="${p}med">Tarjeta / cuenta</label><select id="${p}med">${opt('', 'Todas')}${meds.map(([u, t]) => opt(u, t, u === F.med)).join('')}${opt('-', 'Sin tarjeta ni cuenta', F.med === '-')}</select></div>
-  <div><label for="${p}doc">Foto / PDF</label><select id="${p}doc">${[['', 'Con y sin justificante'], ['si', 'Con foto o PDF'], ['no', 'Sin foto ni PDF'], ['mini', '⚠️ Solo miniatura (foto ilegible)']].map(([v, t]) => opt(v, t, v === F.doc)).join('')}</select></div></div></details>
+  <div><label for="${p}doc">Foto / PDF</label><select id="${p}doc">${[['', 'Con y sin justificante'], ['si', 'Con foto o PDF'], ['no', 'Sin foto ni PDF'], ['mini', '⚠️ PDF no guardado o foto ilegible']].map(([v, t]) => opt(v, t, v === F.doc)).join('')}</select></div></div></details>
   ${Object.values(F).some(Boolean) ? `<button class="btn sec peq" id="${p}x" style="margin-top:8px">Quitar filtros</button>` : ''}`;
 }
 function enlazarFiltros(F, p, repintar) {
@@ -463,7 +463,7 @@ VISTAS.registros = function () {
   <p class="aviso">${l.length} registro${l.length === 1 ? '' : 's'}${FR.por ? ' de ' + esc(colorM(FR.por).nombre) : ''}.</p>
   ${l.map(r => `<div class="item click mbr" data-id="${r.id}" style="--mc:${colorM(r.por?.uid).c}"><div class="l1"><span>${esc(r.marca || r.prov)}</span><span class="imp" style="color:${r.mov === 'ingreso' ? 'var(--verde)' : 'inherit'}">${r.mov === 'ingreso' ? '+' : '−'}${eur(r.total, r.moneda)}</span></div>
   <div class="l2">${fF(r.f)} · ${esc(r.conc)}${r.tipo ? ' (' + esc(r.tipo) + ')' : ''} · ${esc(actN(r.act))}</div>
-  <div class="l2">${soloMini(r) ? '<span class="chip mal">⚠️ Solo miniatura</span> ' : ''}${r.mov === 'ingreso' ? '<span class="chip inf">Ingreso</span> ' : ''}${chipEstado(r)} ${esAdel(r) ? (situAdel().find(x => x.a.id === r.id)?.p > 0 ? `<span class="chip mal">Adelanto de ${esc(r.persona)} pendiente</span>` : `<span class="chip ok">Adelanto de ${esc(r.persona)} devuelto</span>`) : esDev(r) ? `<span class="chip inf">Devolución a ${esc(r.persona)}</span>` : ''} ${r.u4 ? '···' + esc(r.u4) + ' ' + esc(r.nombreTit) : ''}</div><div class="l2" style="margin-top:4px">${chipM(r)}${r.en ? ` <small>${fF(r.en.slice(0, 10))}</small>` : ''}</div>${tieneDoc(r) ? `<div class="l2" style="margin-top:6px">${btnDoc(r)}</div>` : ''}</div>`).join('') || '<p class="aviso">No hay registros con esos filtros.</p>'}`);
+  <div class="l2">${soloMini(r) ? `<span class="chip mal">⚠️ ${r.esPdf ? 'PDF no guardado' : 'Solo miniatura'}</span> ` : ''}${r.mov === 'ingreso' ? '<span class="chip inf">Ingreso</span> ' : ''}${chipEstado(r)} ${esAdel(r) ? (situAdel().find(x => x.a.id === r.id)?.p > 0 ? `<span class="chip mal">Adelanto de ${esc(r.persona)} pendiente</span>` : `<span class="chip ok">Adelanto de ${esc(r.persona)} devuelto</span>`) : esDev(r) ? `<span class="chip inf">Devolución a ${esc(r.persona)}</span>` : ''} ${r.u4 ? '···' + esc(r.u4) + ' ' + esc(r.nombreTit) : ''}</div><div class="l2" style="margin-top:4px">${chipM(r)}${r.en ? ` <small>${fF(r.en.slice(0, 10))}</small>` : ''}</div>${tieneDoc(r) ? `<div class="l2" style="margin-top:6px">${btnDoc(r)}</div>` : ''}</div>`).join('') || '<p class="aviso">No hay registros con esos filtros.</p>'}`);
   enlazarFiltros(FR, 'fr_', VISTAS.registros);
   document.querySelectorAll('[data-mb]').forEach(x => x.onclick = () => { FR.por = FR.por === x.dataset.mb ? '' : x.dataset.mb; VISTAS.registros() });
   document.querySelectorAll('.item[data-id]').forEach(x => x.onclick = () => { editando = REG.find(r => r.id === x.dataset.id); vista = 'nuevo'; pintar() });
@@ -578,9 +578,10 @@ VISTAS.nuevo = function () {
     try {
       if (fotoArchivo) {
         const pdf = esPDF(fotoArchivo);
-        try { const data = pdf ? await aB64(fotoArchivo) : (await comprimir(fotoArchivo)).split(',')[1]; const f = await script({ accion: 'guardarFoto', carpeta: 'Recibos', imagen: data, mime: pdf ? 'application/pdf' : 'image/jpeg', nombre: `${o.f}_${(o.marca || o.prov).replace(/[^\w\- ]+/g, '').slice(0, 40)}_${o.total}${o.moneda}.${pdf ? 'pdf' : 'jpg'}` }); o.fotoUrl = f.fotoUrl; o.fotoId = f.fotoId; delete o.fotoLocal } catch (e) {
+        try { const data = pdf ? await aB64(fotoArchivo) : (await comprimir(fotoArchivo)).split(',')[1]; const f = await script({ accion: 'guardarFoto', carpeta: 'Recibos', imagen: data, mime: pdf ? 'application/pdf' : 'image/jpeg', nombre: `${o.f}_${(o.marca || o.prov).replace(/[^\w\- ]+/g, '').slice(0, 40)}_${o.total}${o.moneda}.${pdf ? 'pdf' : 'jpg'}` }); o.fotoUrl = f.fotoUrl; o.fotoId = f.fotoId; delete o.fotoLocal; delete o.errDrive } catch (e) {
           if (!pdf) { try { const id = o.fotoLocal || nid(); await guardar('fotos', { id, reg: o.id, data: await comprimir(fotoArchivo, 1500, .8), en: new Date().toISOString() }); o.fotoLocal = id; delete o.fotoId; delete o.fotoUrl; await aviso('La foto no se pudo subir a Drive (' + e.message + '). Se ha guardado una copia legible en la app, así que se verá bien. Avisa al administrador si vuelve a pasar.') } catch (e2) { await aviso('La foto no se pudo guardar (' + e.message + '). Solo queda una miniatura: vuelve a subirla más tarde.') } }
-          else await aviso('El PDF no se subió a Drive: ' + e.message + '. Vuelve a subirlo más tarde.') }
+          else { const b = await aB64(fotoArchivo); if (b.length <= 950000) { try { const id = o.fotoLocal || nid(); await guardar('fotos', { id, reg: o.id, data: 'data:application/pdf;base64,' + b, en: new Date().toISOString() }); o.fotoLocal = id; delete o.fotoId; delete o.fotoUrl; await aviso('El PDF no se pudo subir a Drive (' + e.message + '). Se ha guardado una copia en la app, así que se podrá ver igualmente. Avisa al administrador si vuelve a pasar.') } catch (e2) { await aviso('El PDF no se pudo guardar (' + e.message + '). Vuelve a subirlo más tarde.') } } else await aviso('El PDF no se pudo subir a Drive (' + e.message + ') y es demasiado grande para guardarlo en la app. Vuelve a intentarlo más tarde o adjunta una foto del documento.') }
+          o.errDrive = e.message }
         if (pdf) { o.esPdf = true; delete o.fotoMini } else { delete o.esPdf; o.fotoMini = await comprimir(fotoArchivo, 240, .6).catch(() => '') }
       }
       await guardar('registros', o);
