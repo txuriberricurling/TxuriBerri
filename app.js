@@ -19,6 +19,7 @@ const LOGO = 'logo.png';
 function toast(t) { const e = $('toast'); e.textContent = t; e.classList.add('ver'); clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove('ver'), 2800) }
 function dialogo(html, botones) { return new Promise(res => { $('dlgC').innerHTML = html; $('dlgB').innerHTML = botones.map((b, i) => `<button class="btn ${b.c || ''}" data-i="${i}">${esc(b.t)}</button>`).join(''); const d = $('dlg'); $('dlgB').querySelectorAll('button').forEach(x => x.onclick = () => { const v = typeof botones[+x.dataset.i].v === 'function' ? botones[+x.dataset.i].v() : botones[+x.dataset.i].v; d.close(); res(v) }); d.showModal() }) }
 const confirmar = (t, si = 'Sí', no = 'Cancelar', c = '') => dialogo(`<p>${t}</p>`, [{ t: no, c: 'sec', v: false }, { t: si, c, v: true }]);
+const aviso = t => dialogo(`<p>${esc(t)}</p>`, [{ t: 'Entendido', c: '', v: true }]);
 
 // ===== temporadas =====
 const tempDe = f => { const y = +f.slice(0, 4), m = +f.slice(5, 7); const a = m >= 8 ? y : y - 1; return `${a}-${String((a + 1) % 100).padStart(2, '0')}` };
@@ -369,12 +370,13 @@ async function visor(fuente, titulo = '') {
   vz.addEventListener('touchend', () => { d0 = 0 });
   const fallo2 = (m, mini) => { vin.style.width = ''; vin.innerHTML = `<div class="vmsg">${esc(m)}${mini ? `<br><br><img src="${mini}" alt="" style="max-width:320px;margin:0 auto">` : ''}${url ? `<br><br><a href="${esc(url)}" target="_blank" rel="noopener" style="color:#9cc3ff">Abrir en Google Drive ↗</a>` : ''}</div>` };
   try {
-    let bytes = null, src = fuente.src || '', pdf = false;
+    let bytes = null, src = fuente.src || '', pdf = false, soloMini = false;
     if (fuente.pdfUrl) { pdf = true; const rr = await fetch(fuente.pdfUrl); if (!rr.ok) throw new Error('no se encontró el folleto'); bytes = new Uint8Array(await rr.arrayBuffer()) }
     else if (fuente.file) { pdf = esPDF(fuente.file); if (pdf) bytes = new Uint8Array(await fuente.file.arrayBuffer()); else src = URL.createObjectURL(fuente.file) }
     else if (fuente.reg) {
       const r = fuente.reg; pdf = !!r.esPdf;
-      if (!r.fotoId) { if (r.fotoMini) src = r.fotoMini; else return fallo2('Este registro no tiene archivo guardado.') }
+      if (!r.fotoId && r.fotoLocal) { const d = DEMO ? null : await leerDoc('fotos', r.fotoLocal).catch(() => null); if (d?.data) src = d.data; else if (r.fotoMini) { src = r.fotoMini; soloMini = true } else return fallo2('No se encontró la foto guardada.') }
+      else if (!r.fotoId) { if (r.fotoMini) { src = r.fotoMini; soloMini = true } else return fallo2('Este registro no tiene archivo guardado.') }
       else {
         let v = VCACHE[r.fotoId];
         if (!v) { try { v = VCACHE[r.fotoId] = await script({ accion: 'verArchivo', id: r.fotoId }, 60) } catch (e) { return fallo2(/desconocida/i.test(e.message) ? 'Para ver aquí el archivo completo hay que añadir «verArchivo» al Apps Script (ver la guía de la versión 6).' : 'No se pudo traer el archivo: ' + e.message, r.fotoMini) } }
@@ -393,6 +395,7 @@ async function visor(fuente, titulo = '') {
     } else {
       const img = new Image(); img.alt = titulo; await new Promise((res, rej) => { img.onload = res; img.onerror = () => rej(new Error('no se pudo abrir la imagen')); img.src = src });
       vin.innerHTML = ''; vin.appendChild(img); natW = img.naturalWidth; natH = img.naturalHeight; ajustar(true);
+      if (soloMini) el.querySelector('.vbar').insertAdjacentHTML('afterend', '<div style="background:#7a5a00;color:#fff;padding:8px 12px;font-size:14px;text-align:center">⚠️ Solo existe una miniatura: la foto original no llegó a subirse a Drive. Para que se vea bien, edita el registro y vuelve a adjuntar la foto.</div>');
     }
   } catch (e) { fallo2('No se pudo mostrar: ' + e.message) }
 }
@@ -424,7 +427,8 @@ function comprimir(file, max = 1600, q = .82) { return new Promise((res, rej) =>
 //  GESTIÓN · registros, formulario, actividades, presupuestos, adelantos
 // ============================================================
 const FR = { act: '', est: '', tipo: '', q: '', desde: '', hasta: '', conc: '', med: '', doc: '', por: '', prov: '' };
-const filtrarRegs = (F, sinPor) => regsT().filter(r => (!F.act || r.act === F.act) && (!F.est || estadoR(r) === F.est) && (!F.tipo || r.mov === F.tipo) && (!F.desde || r.f >= F.desde) && (!F.hasta || r.f <= F.hasta) && (!F.conc || r.conc === F.conc) && (!F.med || (F.med === '-' ? !r.u4 : r.u4 === F.med)) && (!F.doc || (F.doc === 'si') === tieneDoc(r)) && (!F.prov || (() => { const q = nP(F.prov), pv = provDe(r); return [r.prov, r.marca, r.cif, pv?.n, pv?.marca, ...(pv?.alias || [])].some(x => nP(x).includes(q)) })()) && (sinPor || !F.por || (r.por?.uid || 'sin') === F.por) && (!F.q || [r.prov, r.marca, r.cif, r.num, r.tipo, r.conc, r.notas].join(' ').toLowerCase().includes(F.q.toLowerCase()))).sort((a, b) => b.f.localeCompare(a.f) || (b.en || '').localeCompare(a.en || ''));
+const soloMini = r => !!(r.fotoMini && !r.fotoId && !r.fotoLocal && !r.esPdf);
+const filtrarRegs = (F, sinPor) => regsT().filter(r => (F.doc !== 'mini' || soloMini(r)) && (!F.act || r.act === F.act) && (!F.est || estadoR(r) === F.est) && (!F.tipo || r.mov === F.tipo) && (!F.desde || r.f >= F.desde) && (!F.hasta || r.f <= F.hasta) && (!F.conc || r.conc === F.conc) && (!F.med || (F.med === '-' ? !r.u4 : r.u4 === F.med)) && (!F.doc || F.doc === 'mini' || (F.doc === 'si') === tieneDoc(r)) && (!F.prov || (() => { const q = nP(F.prov), pv = provDe(r); return [r.prov, r.marca, r.cif, pv?.n, pv?.marca, ...(pv?.alias || [])].some(x => nP(x).includes(q)) })()) && (sinPor || !F.por || (r.por?.uid || 'sin') === F.por) && (!F.q || [r.prov, r.marca, r.cif, r.num, r.tipo, r.conc, r.notas].join(' ').toLowerCase().includes(F.q.toLowerCase()))).sort((a, b) => b.f.localeCompare(a.f) || (b.en || '').localeCompare(a.en || ''));
 const nFiltrosExtra = F => ['desde', 'hasta', 'conc', 'med', 'doc', 'prov'].filter(k => F[k]).length;
 function filtrosHTML(F, p) {
   const concs = [...new Set([...CFG.gasto, ...CFG.ingreso].map(c => c.n))].sort((a, b) => a.localeCompare(b, 'es')), meds = [...new Map(regsT().filter(r => r.u4).map(r => [r.u4, `···${r.u4} · ${r.nombreTit || ''}`])).entries()];
@@ -438,7 +442,7 @@ function filtrosHTML(F, p) {
   <div class="g2"><div><label for="${p}desde">Desde</label><input type="date" id="${p}desde" value="${F.desde}"></div><div><label for="${p}hasta">Hasta</label><input type="date" id="${p}hasta" value="${F.hasta}"></div>
   <div><label for="${p}conc">Concepto</label><select id="${p}conc">${opt('', 'Todos')}${concs.map(c => opt(c, c, c === F.conc)).join('')}</select></div>
   <div><label for="${p}med">Tarjeta / cuenta</label><select id="${p}med">${opt('', 'Todas')}${meds.map(([u, t]) => opt(u, t, u === F.med)).join('')}${opt('-', 'Sin tarjeta ni cuenta', F.med === '-')}</select></div>
-  <div><label for="${p}doc">Foto / PDF</label><select id="${p}doc">${[['', 'Con y sin justificante'], ['si', 'Con foto o PDF'], ['no', 'Sin foto ni PDF']].map(([v, t]) => opt(v, t, v === F.doc)).join('')}</select></div></div></details>
+  <div><label for="${p}doc">Foto / PDF</label><select id="${p}doc">${[['', 'Con y sin justificante'], ['si', 'Con foto o PDF'], ['no', 'Sin foto ni PDF'], ['mini', '⚠️ Solo miniatura (foto ilegible)']].map(([v, t]) => opt(v, t, v === F.doc)).join('')}</select></div></div></details>
   ${Object.values(F).some(Boolean) ? `<button class="btn sec peq" id="${p}x" style="margin-top:8px">Quitar filtros</button>` : ''}`;
 }
 function enlazarFiltros(F, p, repintar) {
@@ -459,7 +463,7 @@ VISTAS.registros = function () {
   <p class="aviso">${l.length} registro${l.length === 1 ? '' : 's'}${FR.por ? ' de ' + esc(colorM(FR.por).nombre) : ''}.</p>
   ${l.map(r => `<div class="item click mbr" data-id="${r.id}" style="--mc:${colorM(r.por?.uid).c}"><div class="l1"><span>${esc(r.marca || r.prov)}</span><span class="imp" style="color:${r.mov === 'ingreso' ? 'var(--verde)' : 'inherit'}">${r.mov === 'ingreso' ? '+' : '−'}${eur(r.total, r.moneda)}</span></div>
   <div class="l2">${fF(r.f)} · ${esc(r.conc)}${r.tipo ? ' (' + esc(r.tipo) + ')' : ''} · ${esc(actN(r.act))}</div>
-  <div class="l2">${r.mov === 'ingreso' ? '<span class="chip inf">Ingreso</span> ' : ''}${chipEstado(r)} ${esAdel(r) ? (situAdel().find(x => x.a.id === r.id)?.p > 0 ? `<span class="chip mal">Adelanto de ${esc(r.persona)} pendiente</span>` : `<span class="chip ok">Adelanto de ${esc(r.persona)} devuelto</span>`) : esDev(r) ? `<span class="chip inf">Devolución a ${esc(r.persona)}</span>` : ''} ${r.u4 ? '···' + esc(r.u4) + ' ' + esc(r.nombreTit) : ''}</div><div class="l2" style="margin-top:4px">${chipM(r)}${r.en ? ` <small>${fF(r.en.slice(0, 10))}</small>` : ''}</div>${tieneDoc(r) ? `<div class="l2" style="margin-top:6px">${btnDoc(r)}</div>` : ''}</div>`).join('') || '<p class="aviso">No hay registros con esos filtros.</p>'}`);
+  <div class="l2">${soloMini(r) ? '<span class="chip mal">⚠️ Solo miniatura</span> ' : ''}${r.mov === 'ingreso' ? '<span class="chip inf">Ingreso</span> ' : ''}${chipEstado(r)} ${esAdel(r) ? (situAdel().find(x => x.a.id === r.id)?.p > 0 ? `<span class="chip mal">Adelanto de ${esc(r.persona)} pendiente</span>` : `<span class="chip ok">Adelanto de ${esc(r.persona)} devuelto</span>`) : esDev(r) ? `<span class="chip inf">Devolución a ${esc(r.persona)}</span>` : ''} ${r.u4 ? '···' + esc(r.u4) + ' ' + esc(r.nombreTit) : ''}</div><div class="l2" style="margin-top:4px">${chipM(r)}${r.en ? ` <small>${fF(r.en.slice(0, 10))}</small>` : ''}</div>${tieneDoc(r) ? `<div class="l2" style="margin-top:6px">${btnDoc(r)}</div>` : ''}</div>`).join('') || '<p class="aviso">No hay registros con esos filtros.</p>'}`);
   enlazarFiltros(FR, 'fr_', VISTAS.registros);
   document.querySelectorAll('[data-mb]').forEach(x => x.onclick = () => { FR.por = FR.por === x.dataset.mb ? '' : x.dataset.mb; VISTAS.registros() });
   document.querySelectorAll('.item[data-id]').forEach(x => x.onclick = () => { editando = REG.find(r => r.id === x.dataset.id); vista = 'nuevo'; pintar() });
@@ -574,7 +578,9 @@ VISTAS.nuevo = function () {
     try {
       if (fotoArchivo) {
         const pdf = esPDF(fotoArchivo);
-        try { const data = pdf ? await aB64(fotoArchivo) : (await comprimir(fotoArchivo)).split(',')[1]; const f = await script({ accion: 'guardarFoto', carpeta: 'Recibos', imagen: data, mime: pdf ? 'application/pdf' : 'image/jpeg', nombre: `${o.f}_${(o.marca || o.prov).replace(/[^\w\- ]+/g, '').slice(0, 40)}_${o.total}${o.moneda}.${pdf ? 'pdf' : 'jpg'}` }); o.fotoUrl = f.fotoUrl; o.fotoId = f.fotoId } catch (e) { toast((pdf ? 'El PDF' : 'La foto') + ' no se subió a Drive: ' + e.message) }
+        try { const data = pdf ? await aB64(fotoArchivo) : (await comprimir(fotoArchivo)).split(',')[1]; const f = await script({ accion: 'guardarFoto', carpeta: 'Recibos', imagen: data, mime: pdf ? 'application/pdf' : 'image/jpeg', nombre: `${o.f}_${(o.marca || o.prov).replace(/[^\w\- ]+/g, '').slice(0, 40)}_${o.total}${o.moneda}.${pdf ? 'pdf' : 'jpg'}` }); o.fotoUrl = f.fotoUrl; o.fotoId = f.fotoId; delete o.fotoLocal } catch (e) {
+          if (!pdf) { try { const id = o.fotoLocal || nid(); await guardar('fotos', { id, reg: o.id, data: await comprimir(fotoArchivo, 1500, .8), en: new Date().toISOString() }); o.fotoLocal = id; delete o.fotoId; delete o.fotoUrl; await aviso('La foto no se pudo subir a Drive (' + e.message + '). Se ha guardado una copia legible en la app, así que se verá bien. Avisa al administrador si vuelve a pasar.') } catch (e2) { await aviso('La foto no se pudo guardar (' + e.message + '). Solo queda una miniatura: vuelve a subirla más tarde.') } }
+          else await aviso('El PDF no se subió a Drive: ' + e.message + '. Vuelve a subirlo más tarde.') }
         if (pdf) { o.esPdf = true; delete o.fotoMini } else { delete o.esPdf; o.fotoMini = await comprimir(fotoArchivo, 240, .6).catch(() => '') }
       }
       await guardar('registros', o);
