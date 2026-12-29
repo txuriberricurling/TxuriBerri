@@ -104,7 +104,7 @@ const RES_C = ['Desplazamiento', 'Alojamiento', 'Manutención', 'Inscripciones',
 
 // ===== estado en memoria =====
 let CFG = CFG_DEF(), CLUB = CLUB_DEF();
-let ACT = [], REG = [], MED = [], USR = [], PERS = [], PRES = {}, CUO = {}, CAL = [], PROV = [];
+let ACT = [], REG = [], MED = [], USR = [], PERS = [], PRES = {}, PRESX = {}, CUO = {}, CAL = [], PROV = [];
 const nP = s => (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\b(s\.?\s?l\.?u?|s\.?\s?a\.?u?|s\.?\s?coop\.?|gmbh|ltd|sas)\b\.?/g, ' ').replace(/[^a-z0-9ñ]+/g, ' ').trim();
 const nCif = s => (s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 let _ixP = null;
@@ -147,7 +147,7 @@ async function cargarInterna() {
   migrarAdel();
   if (!CFG.conc.m15) { const c = CFG.conc.dias === 10; CFG.conc.m15 = true; if (c) { CFG.conc.dias = 15; if (esAdmin()) guardarCfg('Margen de conciliación: ±15 días').catch(() => { }) } }
   ACT = a; REG = r; MED = m; USR = u; PERS = p; PROV = pv; _ixP = null;
-  PRES = {}; pr.forEach(d => Object.assign(PRES, d.acts || {}));
+  PRES = {}; PRESX = {}; pr.forEach(d => { Object.assign(PRES, d.acts || {}); PRESX[d.id] = { lineas: d.lineas || [], ingresos: d.ingresos || [], quitadas: d.quitadas || [] } });
   CUO = {}; cu.forEach(d => CUO[d.id] = d.pagos || {});
   asegurarSinEvento(); setTimeout(() => sincProv().catch(() => { }), 0);
 }
@@ -641,17 +641,50 @@ VISTAS.actividades = function () {
 };
 
 // ----- presupuestos -----
+let presModo = 'gasto', presVerQ = false;
 VISTAS.presupuestos = function () {
-  const as = actsT(); const ro = !editable();
-  V(`<div class="card"><h2>Presupuesto de la temporada ${temp}</h2><p class="aviso" style="margin-top:0">Importes por actividad y partida. Se usan en el resumen detallado, en el balance del Gobierno Vasco y en las memorias. Se guardan solos.</p>
+  const ro = !editable(), sev = 'sinevento-' + temp, X = (PRESX[temp] ??= { lineas: [], ingresos: [], quitadas: [] });
+  if (!X.lineas.length && PRES[sev] && Object.values(PRES[sev]).some(v => +v)) X.lineas = Object.entries(PRES[sev]).filter(([, v]) => +v).map(([c, v]) => ({ id: nid(), n: c, c, v: +v }));
+  const todas = actsT().filter(a => a.id !== sev), as = todas.filter(a => !X.quitadas.includes(a.id)), quit = todas.filter(a => X.quitadas.includes(a.id));
+  const sumA = id => Object.values(PRES[id] || {}).reduce((s, v) => s + (+v || 0), 0);
+  const totG = () => as.reduce((s, a) => s + sumA(a.id), 0) + X.lineas.reduce((s, l) => s + (+l.v || 0), 0), totI = () => X.ingresos.reduce((s, l) => s + (+l.v || 0), 0);
+  const recibido = o => REG.filter(r => r.mov === 'ingreso' && tempDe(r.f) === temp && r.prov === o && r.moneda === 'EUR').reduce((s, r) => s + r.total, 0);
+  const dis = ro ? 'disabled' : '';
+  const resumen = `<div class="kpis" style="margin:6px 0 12px"><div><b id="kI">${eur(totI())}</b><small>Ingresos previstos</small></div><div><b id="kG">${eur(totG())}</b><small>Gastos previstos</small></div><div><b id="kS">${eur(totI() - totG())}</b><small>Saldo previsto</small></div></div>`;
+  const gastos = `<h3>Gastos por actividad</h3><p class="aviso" style="margin-top:0">Importe previsto de cada actividad por partida. Quita con ✕ las que el club no paga (por ejemplo, las de la RFEDH).</p>
   ${zoomUI(`<table style="min-width:980px"><tr><th>Actividad</th>${RES_C.map(c => `<th class="n">${c}</th>`).join('')}<th class="n">Total</th></tr>
-  ${as.map(a => { const p = PRES[a.id] || {}; return `<tr><td>${ro ? '' : `<button class="btn sec peq" data-qpres="${a.id}" aria-label="Borrar presupuesto" title="Borrar el presupuesto de esta actividad">✕</button> `}${esc(a.nombre)}</td>${RES_C.map(c => `<td class="n"><input type="number" step="1" data-a="${a.id}" data-c="${c}" value="${p[c] ?? ''}" ${ro ? 'disabled' : ''} aria-label="${esc(a.nombre)} ${c}"></td>`).join('')}<td class="n" id="pt_${a.id}"></td></tr>` }).join('')}
-  <tr class="tot"><td>Total</td>${RES_C.map((c, i) => `<td class="n" id="pc_${i}"></td>`).join('')}<td class="n" id="ptt"></td></tr></table>`)}</div>`);
-  initZoom('pres');
-  const sum = () => { let T = 0; as.forEach(a => { const t = Object.values(PRES[a.id] || {}).reduce((s, v) => s + (+v || 0), 0); $('pt_' + a.id).textContent = eur(t); T += t }); RES_C.forEach((c, i) => { $('pc_' + i).textContent = eur(as.reduce((s, a) => s + (+(PRES[a.id] || {})[c] || 0), 0)) }); $('ptt').textContent = eur(T) };
-  let tGuardar;
-  document.querySelectorAll('[data-qpres]').forEach(b => b.onclick = async () => { if (!await confirmar(`¿Borrar el presupuesto de «${esc(actN(b.dataset.qpres))}»?`, 'Borrar', 'Cancelar', 'rojo')) return; delete PRES[b.dataset.qpres]; const acts = {}; as.forEach(a => { if (PRES[a.id]) acts[a.id] = PRES[a.id] }); await G('presupuestos', { id: temp, acts }); VISTAS.presupuestos() });
-  document.querySelectorAll('input[data-a]').forEach(i => i.oninput = () => { (PRES[i.dataset.a] ??= {})[i.dataset.c] = parseFloat(i.value) || 0; sum(); clearTimeout(tGuardar); tGuardar = setTimeout(() => { const acts = {}; as.forEach(a => { if (PRES[a.id]) acts[a.id] = PRES[a.id] }); G('presupuestos', { id: temp, acts }) }, 800) }); sum();
+  ${as.map(a => { const p = PRES[a.id] || {}; return `<tr><td>${ro ? '' : `<button class="btn sec peq" data-qpres="${a.id}" aria-label="Quitar del presupuesto" title="Quitar esta actividad del presupuesto">✕</button> `}${esc(a.nombre)}</td>${RES_C.map(c => `<td class="n"><input type="number" step="1" data-a="${a.id}" data-c="${c}" value="${p[c] ?? ''}" ${dis} aria-label="${esc(a.nombre)} ${c}"></td>`).join('')}<td class="n" id="pt_${a.id}"></td></tr>` }).join('') || `<tr><td colspan="${RES_C.length + 2}" class="aviso">Ninguna actividad en el presupuesto.</td></tr>`}</table>`)}
+  ${quit.length ? `<p style="margin-top:8px"><button class="btn sec peq" id="bVerQ">${presVerQ ? 'Ocultar' : 'Ver'} actividades quitadas (${quit.length})</button></p>${presVerQ ? quit.map(a => `<div class="item"><div class="l1"><span>${esc(a.nombre)}</span>${ro ? '' : `<button class="btn sec peq" data-repres="${a.id}">Volver a incluir</button>`}</div></div>`).join('') : ''}` : ''}
+  <h3 style="margin-top:18px">Gastos generales (sin actividad)</h3><p class="aviso" style="margin-top:0">Licencias, material deportivo, reconocimientos médicos, equipaciones… Escribe el concepto, elige la partida y el importe.</p>
+  ${X.lineas.map(l => `<div class="g3" style="align-items:end" data-ln="${l.id}"><div><label>Concepto</label><input data-lf="n" value="${esc(l.n)}" ${dis}></div><div><label>Partida</label><select data-lf="c" ${dis}>${RES_C.map(c => opt(c, c, c === l.c)).join('')}</select></div><div style="display:flex;gap:6px"><div style="flex:1"><label>Importe (€)</label><input data-lf="v" type="number" step="1" value="${l.v ?? ''}" ${dis}></div>${ro ? '' : `<button class="btn sec peq" data-qln="${l.id}" aria-label="Quitar" style="align-self:end">✕</button>`}</div></div>`).join('') || '<p class="aviso">Ninguno todavía.</p>'}
+  ${ro ? '' : '<button class="btn sec peq" id="bAddLn" style="margin-top:8px">+ Añadir gasto general</button>'}`;
+  const origs = [...new Set([...CFG.origenes, ...X.ingresos.map(l => l.o).filter(Boolean)])];
+  const ingresos = `<h3>Ingresos previstos</h3><p class="aviso" style="margin-top:0">Lo que esperamos recibir: subvenciones, cuotas, patrocinios… «Recibido» suma los ingresos ya registrados de ese origen en la temporada.</p>
+  ${X.ingresos.map(l => { const rc = recibido(l.o); return `<div class="g3" style="align-items:end" data-in="${l.id}"><div><label>Origen</label><select data-if="o" ${dis}>${opt('', '— Selecciona —')}${origs.map(o => opt(o, o, o === l.o)).join('')}</select></div><div><label>Concepto</label><select data-if="c" ${dis}>${CFG.ingreso.filter(c => c.activo || c.n === l.c).map(c => opt(c.n, c.n, c.n === l.c)).join('')}</select></div><div style="display:flex;gap:6px"><div style="flex:1"><label>Importe previsto (€)</label><input data-if="v" type="number" step="1" value="${l.v ?? ''}" ${dis}></div>${ro ? '' : `<button class="btn sec peq" data-qin="${l.id}" aria-label="Quitar" style="align-self:end">✕</button>`}</div></div><p class="aviso" style="margin:2px 0 8px">Recibido: <b>${eur(rc)}</b>${+l.v ? ` · pendiente ${eur(Math.max(0, l.v - rc))}` : ''}</p>` }).join('') || '<p class="aviso">Ninguno todavía.</p>'}
+  ${ro ? '' : '<button class="btn sec peq" id="bAddIn" style="margin-top:8px">+ Añadir ingreso previsto</button>'}
+  <p class="aviso">Los orígenes se cambian en Ajustes › Gestión › Orígenes de los ingresos.</p>`;
+  V(`<div class="card"><h2>Presupuesto de la temporada ${temp}</h2>${resumen}
+  <div class="seg" id="segPres"><button data-pm="gasto" class="${presModo === 'gasto' ? 'on' : ''}">Gastos</button><button data-pm="ingreso" class="${presModo === 'ingreso' ? 'on' : ''}">Ingresos</button></div>
+  ${presModo === 'gasto' ? gastos : ingresos}<p class="aviso" style="margin-top:12px">Se guarda solo. Los gastos se usan en el resumen detallado, en el balance del Gobierno Vasco y en las memorias.</p></div>`);
+  if (presModo === 'gasto') initZoom('pres');
+  document.querySelectorAll('[data-pm]').forEach(b => b.onclick = () => { presModo = b.dataset.pm; VISTAS.presupuestos() });
+  let tG;
+  const guardarYa = () => { const acts = {}; as.forEach(a => { if (PRES[a.id]) acts[a.id] = PRES[a.id] }); const ag = {}; X.lineas.forEach(l => { if (+l.v) ag[l.c] = (ag[l.c] || 0) + +l.v }); if (Object.keys(ag).length) { PRES[sev] = ag; acts[sev] = ag } else delete PRES[sev]; return G('presupuestos', { id: temp, acts, lineas: X.lineas, ingresos: X.ingresos, quitadas: X.quitadas }) };
+  const prog = () => { clearTimeout(tG); tG = setTimeout(guardarYa, 800); $('kI').textContent = eur(totI()); $('kG').textContent = eur(totG()); $('kS').textContent = eur(totI() - totG()) };
+  if (presModo === 'gasto') {
+    const sum = () => { as.forEach(a => $('pt_' + a.id).textContent = eur(sumA(a.id))) }; sum();
+    document.querySelectorAll('input[data-a]').forEach(i => i.oninput = () => { (PRES[i.dataset.a] ??= {})[i.dataset.c] = parseFloat(i.value) || 0; sum(); prog() });
+    document.querySelectorAll('[data-qpres]').forEach(b => b.onclick = async () => { const id = b.dataset.qpres; if (!await confirmar(`¿Quitar «${esc(actN(id))}» del presupuesto? Se borran sus importes previstos (la actividad y sus gastos reales no se tocan).`, 'Quitar', 'Cancelar', 'rojo')) return; delete PRES[id]; X.quitadas.push(id); await guardarYa(); VISTAS.presupuestos() });
+    document.querySelectorAll('[data-repres]').forEach(b => b.onclick = async () => { X.quitadas = X.quitadas.filter(x => x !== b.dataset.repres); await guardarYa(); VISTAS.presupuestos() });
+    if ($('bVerQ')) $('bVerQ').onclick = () => { presVerQ = !presVerQ; VISTAS.presupuestos() };
+    if ($('bAddLn')) $('bAddLn').onclick = () => { X.lineas.push({ id: nid(), n: '', c: 'Otros gastos', v: '' }); VISTAS.presupuestos(); setTimeout(() => document.querySelector(`[data-ln]:last-of-type [data-lf="n"]`)?.focus(), 50) };
+    document.querySelectorAll('[data-ln]').forEach(d => { const l = X.lineas.find(x => x.id === d.dataset.ln); d.querySelectorAll('[data-lf]').forEach(i => i.oninput = i.onchange = () => { const k = i.dataset.lf; l[k] = k === 'v' ? (parseFloat(i.value) || 0) : i.value; prog() }) });
+    document.querySelectorAll('[data-qln]').forEach(b => b.onclick = async () => { X.lineas = X.lineas.filter(x => x.id !== b.dataset.qln); await guardarYa(); VISTAS.presupuestos() });
+  } else {
+    if ($('bAddIn')) $('bAddIn').onclick = () => { X.ingresos.push({ id: nid(), o: '', c: CFG.ingreso.find(c => c.activo)?.n || '', v: '' }); VISTAS.presupuestos() };
+    document.querySelectorAll('[data-in]').forEach(d => { const l = X.ingresos.find(x => x.id === d.dataset.in); d.querySelectorAll('[data-if]').forEach(i => i.oninput = i.onchange = () => { const k = i.dataset.if; l[k] = k === 'v' ? (parseFloat(i.value) || 0) : i.value; prog() }) });
+    document.querySelectorAll('[data-qin]').forEach(b => b.onclick = async () => { X.ingresos = X.ingresos.filter(x => x.id !== b.dataset.qin); await guardarYa(); VISTAS.presupuestos() });
+  }
 };
 
 // ----- adelantos -----
