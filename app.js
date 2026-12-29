@@ -210,7 +210,7 @@ function ir(p) {
   if (p === 'zona') pintar();
 }
 document.querySelectorAll('[data-salir]').forEach(b => b.onclick = () => DEMO ? toast('En modo prueba no hay sesión') : fb.signOut(fb.auth));
-$('bInicio').onclick = () => ir('inicio');
+$('bInicio').onclick = async () => { if (await puedeSalir()) ir('inicio') };
 document.querySelectorAll('[data-zona]').forEach(ic => ic.onclick = ic.onkeydown = e => {
   if (e.type === 'keydown' && e.key !== 'Enter') return;
   if (!['calendario', 'palmares'].includes(ic.dataset.zona) && !puedeInterna()) return dialogo('<h2>Zona interna</h2><p>Esta sección es solo para miembros y administradores del club. Pide acceso a un administrador.</p>', [{ t: 'Entendido', v: 1 }]);
@@ -229,16 +229,20 @@ function pintar() {
   const Z = ZONAS[zona];
   $('zTit').textContent = Z.t; $('zUser').textContent = `${zona === 'calendario' ? 'Actividades del club' : zona === 'seguro' ? 'Allianz · Federación Vasca de Deporte de Invierno' : zona === 'palmares' ? 'Historia del club' : 'Zona interna'} · ${NOMROL[rol]}`;
   $('tabs').innerHTML = Z.tabs.filter(t => !t[2] || (t[2] === 'admin' ? esAdmin() : puedeInterna())).map(([v, t]) => `<button data-v="${v}" class="${v === vista ? 'on' : ''}">${t}</button>`).join('');
-  $('tabs').querySelectorAll('button').forEach(b => b.onclick = () => { vista = b.dataset.v; editando = null; actMem = null; infSel = null; pintar(); window.scrollTo(0, 0) });
+  $('tabs').querySelectorAll('button').forEach(b => b.onclick = async () => { if (!await puedeSalir()) return; vista = b.dataset.v; editando = null; actMem = null; infSel = null; pintar(); window.scrollTo(0, 0) });
   const muestraT = Z.temp && vista !== 'crear';
   $('barTemp').classList.toggle('oculto', !muestraT);
   $('selTemp').innerHTML = tempsLista().map(t => opt(t, t, t === temp)).join('');
-  $('selTemp').onchange = () => { temp = $('selTemp').value; actMem = null; editando = null; pintar() };
+  $('selTemp').onchange = async () => { if (!await puedeSalir()) { $('selTemp').value = temp; return } temp = $('selTemp').value; actMem = null; editando = null; pintar() };
   $('estTemp').innerHTML = temp === TACT ? '<span class="chip ok">Actual</span>' : abierta(temp) ? (+temp.slice(0, 4) > +TACT.slice(0, 4) ? '<span class="chip inf">Próxima</span>' : '<span class="chip pend">Anterior · editable</span>') : '<span class="chip mal">Cerrada</span>';
   $('avisoCerrada').classList.toggle('oculto', editable() || !muestraT);
   VISTAS[vista]();
 }
 const V = html => { $('vista').innerHTML = html };
+// aviso al salir de una pantalla con trabajo sin guardar (conciliación)
+let salirGuard = null; const CONC_HIST = [];
+async function puedeSalir() { const g = salirGuard; if (!g) return true; if (g.pendiente() && !await confirmar(g.msg || 'Hay cambios sin guardar. ¿Salir igualmente?', 'Salir sin guardar', 'Quedarme', 'rojo')) return false; salirGuard = null; try { await g.alSalir?.() } catch (e) { } return true }
+window.addEventListener('beforeunload', e => { if (salirGuard?.pendiente()) { e.preventDefault(); e.returnValue = '' } });
 const VISTAS = {};
 
 // ===== zoom =====
@@ -429,7 +433,10 @@ function comprimir(file, max = 1600, q = .82) { return new Promise((res, rej) =>
 // ============================================================
 const FR = { act: '', est: '', tipo: '', q: '', desde: '', hasta: '', conc: '', med: '', doc: '', por: '', prov: '' };
 const soloMini = r => !r.fotoId && !r.fotoLocal && (r.esPdf || !!r.fotoMini);
-const filtrarRegs = (F, sinPor) => regsT().filter(r => (F.doc !== 'mini' || soloMini(r)) && (!F.act || r.act === F.act) && (!F.est || estadoR(r) === F.est) && (!F.tipo || r.mov === F.tipo) && (!F.desde || r.f >= F.desde) && (!F.hasta || r.f <= F.hasta) && (!F.conc || r.conc === F.conc) && (!F.med || (F.med === '-' ? !r.u4 : r.u4 === F.med)) && (!F.doc || F.doc === 'mini' || (F.doc === 'si') === tieneDoc(r)) && (!F.prov || (() => { const q = nP(F.prov), pv = provDe(r); return [r.prov, r.marca, r.cif, pv?.n, pv?.marca, ...(pv?.alias || [])].some(x => nP(x).includes(q)) })()) && (sinPor || !F.por || (r.por?.uid || 'sin') === F.por) && (!F.q || [r.prov, r.marca, r.cif, r.num, r.tipo, r.conc, r.notas].join(' ').toLowerCase().includes(F.q.toLowerCase()))).sort((a, b) => b.f.localeCompare(a.f) || (b.en || '').localeCompare(a.en || ''));
+const filtrarRegs = (F, sinPor) => regsT().filter(r => (F.doc !== 'mini' || soloMini(r)) && (!F.act || r.act === F.act) && (!F.est || estadoR(r) === F.est) && (!F.tipo || r.mov === F.tipo) && (!F.desde || fPago(r) >= F.desde) && (!F.hasta || fPago(r) <= F.hasta) && (!F.conc || r.conc === F.conc) && (!F.med || (F.med === '-' ? !r.u4 : r.u4 === F.med)) && (!F.doc || F.doc === 'mini' || (F.doc === 'si') === tieneDoc(r)) && (!F.prov || (() => { const q = nP(F.prov), pv = provDe(r); return [r.prov, r.marca, r.cif, pv?.n, pv?.marca, ...(pv?.alias || [])].some(x => nP(x).includes(q)) })()) && (sinPor || !F.por || (r.por?.uid || 'sin') === F.por) && (!F.q || qFecha(F.q, r) || [r.prov, r.marca, r.cif, r.num, r.tipo, r.conc, r.notas].join(' ').toLowerCase().includes(F.q.toLowerCase()))).sort((a, b) => fPago(b).localeCompare(fPago(a)) || (b.en || '').localeCompare(a.en || ''));
+// fecha de pago (si no hay, la de la factura) y búsqueda por fecha «29/11», «29/11/2026» o «29-11-26»
+function fPago(r) { return r.fp || r.f || '' }
+function qFecha(q, r) { const m = /^\s*(\d{1,2})[\/.-](\d{1,2})(?:[\/.-](\d{2,4}))?\s*$/.exec(q); if (!m) return false; const d = m[1].padStart(2, '0'), mo = m[2].padStart(2, '0'), y = m[3] ? (m[3].length === 2 ? '20' + m[3] : m[3]) : ''; return [r.fp, r.f].some(x => x && x.slice(5, 7) === mo && x.slice(8, 10) === d && (!y || x.slice(0, 4) === y)) }
 const nFiltrosExtra = F => ['desde', 'hasta', 'conc', 'med', 'doc', 'prov'].filter(k => F[k]).length;
 function filtrosHTML(F, p) {
   const concs = [...new Set([...CFG.gasto, ...CFG.ingreso].map(c => c.n))].sort((a, b) => a.localeCompare(b, 'es')), meds = [...new Map(regsT().filter(r => r.u4).map(r => [r.u4, `···${r.u4} · ${r.nombreTit || ''}`])).entries()];
@@ -437,10 +444,10 @@ function filtrosHTML(F, p) {
   <div><label for="${p}act">Actividad</label><select id="${p}act">${opt('', 'Todas')}${actsT().map(a => opt(a.id, a.nombre, a.id === F.act)).join('')}</select></div>
   <div><label for="${p}tipo">Tipo</label><select id="${p}tipo">${[['', 'Gastos e ingresos'], ['gasto', 'Gastos'], ['ingreso', 'Ingresos']].map(([v, t]) => opt(v, t, v === F.tipo)).join('')}</select></div>
   <div><label for="${p}est">Estado</label><select id="${p}est">${[['', 'Todos'], ['pendiente', 'Sin conciliar'], ['conciliado', 'Conciliados'], ['personal', 'Tarjeta personal']].map(([v, t]) => opt(v, t, v === F.est)).join('')}</select></div></div>
-  <label for="${p}q">Buscar</label><input id="${p}q" value="${esc(F.q)}" placeholder="Proveedor, CIF, nº, notas…">
+  <label for="${p}q">Buscar</label><input id="${p}q" value="${esc(F.q)}" placeholder="Empresa, CIF, nº, notas o fecha de pago (29/11)…">
   <details ${nFiltrosExtra(F) ? 'open' : ''} style="margin-top:8px"><summary style="cursor:pointer;font-weight:700;color:var(--azt)">Más filtros${nFiltrosExtra(F) ? ` (${nFiltrosExtra(F)})` : ''}</summary>
   <label for="${p}prov">Proveedor</label><input id="${p}prov" list="${p}provL" value="${esc(F.prov)}" placeholder="Nombre, marca o CIF"><datalist id="${p}provL">${[...PROV].sort((a, b) => a.n.localeCompare(b.n, 'es')).map(x => `<option value="${esc(x.n)}">`).join('')}</datalist>
-  <div class="g2"><div><label for="${p}desde">Desde</label><input type="date" id="${p}desde" value="${F.desde}"></div><div><label for="${p}hasta">Hasta</label><input type="date" id="${p}hasta" value="${F.hasta}"></div>
+  <div class="g2"><div><label for="${p}desde">Pagado desde</label><input type="date" id="${p}desde" value="${F.desde}"></div><div><label for="${p}hasta">Pagado hasta</label><input type="date" id="${p}hasta" value="${F.hasta}"></div>
   <div><label for="${p}conc">Concepto</label><select id="${p}conc">${opt('', 'Todos')}${concs.map(c => opt(c, c, c === F.conc)).join('')}</select></div>
   <div><label for="${p}med">Tarjeta / cuenta</label><select id="${p}med">${opt('', 'Todas')}${meds.map(([u, t]) => opt(u, t, u === F.med)).join('')}${opt('-', 'Sin tarjeta ni cuenta', F.med === '-')}</select></div>
   <div><label for="${p}doc">Foto / PDF</label><select id="${p}doc">${[['', 'Con y sin justificante'], ['si', 'Con foto o PDF'], ['no', 'Sin foto ni PDF'], ['mini', '⚠️ PDF no guardado o foto ilegible']].map(([v, t]) => opt(v, t, v === F.doc)).join('')}</select></div></div></details>
@@ -463,8 +470,8 @@ VISTAS.registros = function () {
   ${rm.length ? `<div class="card"><h3 style="margin-top:0">Registros por miembro</h3><p class="aviso" style="margin-top:0">Toca un miembro para ver solo sus registros.</p>${rm.map(m => `<div class="item click" data-mb="${esc(m.uid)}" style="border-left:5px solid ${m.c};${FR.por === m.uid ? `background:${m.bg}` : ''}"><div class="l1"><span><span class="punto" style="background:${m.c}"></span><b>${esc(m.nombre)}</b></span><span>${m.n} registro${m.n === 1 ? '' : 's'}</span></div><div class="l2">Gastos ${eur(m.g)} · Ingresos ${eur(m.i)}</div></div>`).join('')}</div>` : ''}
   <p class="aviso">${l.length} registro${l.length === 1 ? '' : 's'}${FR.por ? ' de ' + esc(colorM(FR.por).nombre) : ''}.</p>
   ${l.map(r => `<div class="item click mbr" data-id="${r.id}" style="--mc:${colorM(r.por?.uid).c}"><div class="l1"><span>${esc(r.marca || r.prov)}</span><span class="imp" style="color:${r.mov === 'ingreso' ? 'var(--verde)' : 'inherit'}">${r.mov === 'ingreso' ? '+' : '−'}${eur(r.total, r.moneda)}</span></div>
-  <div class="l2">${fF(r.f)} · ${esc(r.conc)}${r.tipo ? ' (' + esc(r.tipo) + ')' : ''} · ${esc(actN(r.act))}</div>
-  <div class="l2">${soloMini(r) ? `<span class="chip mal">⚠️ ${r.esPdf ? 'PDF no guardado' : 'Solo miniatura'}</span> ` : ''}${r.mov === 'ingreso' ? '<span class="chip inf">Ingreso</span> ' : ''}${chipEstado(r)} ${esAdel(r) ? (situAdel().find(x => x.a.id === r.id)?.p > 0 ? `<span class="chip mal">Adelanto de ${esc(r.persona)} pendiente</span>` : `<span class="chip ok">Adelanto de ${esc(r.persona)} devuelto</span>`) : esDev(r) ? `<span class="chip inf">Devolución a ${esc(r.persona)}</span>` : ''} ${r.u4 ? '···' + esc(r.u4) + ' ' + esc(r.nombreTit) : ''}</div><div class="l2" style="margin-top:4px">${chipM(r)}${r.en ? ` <small>${fF(r.en.slice(0, 10))}</small>` : ''}</div>${tieneDoc(r) ? `<div class="l2" style="margin-top:6px">${btnDoc(r)}</div>` : ''}</div>`).join('') || '<p class="aviso">No hay registros con esos filtros.</p>'}`);
+  <div class="l2"><b style="color:var(--ink)">${r.mov === 'ingreso' ? 'Ingresado' : 'Pagado'} el ${fF(fPago(r))}</b>${r.f && r.fp && r.f !== r.fp ? ` <small>(factura ${fF(r.f)})</small>` : ''} · ${esc(r.conc)}${r.tipo ? ' (' + esc(r.tipo) + ')' : ''} · ${esc(actN(r.act))}</div>
+  <div class="l2">${soloMini(r) ? `<span class="chip mal">⚠️ ${r.esPdf ? 'PDF no guardado' : 'Solo miniatura'}</span> ` : ''}${r.mov === 'ingreso' ? '<span class="chip inf">Ingreso</span> ' : ''}${chipEstado(r)} ${esAdel(r) ? (situAdel().find(x => x.a.id === r.id)?.p > 0 ? `<span class="chip mal">Adelanto de ${esc(r.persona)} pendiente</span>` : `<span class="chip ok">Adelanto de ${esc(r.persona)} devuelto</span>`) : esDev(r) ? `<span class="chip inf">Devolución a ${esc(r.persona)}</span>` : ''} ${r.u4 ? '···' + esc(r.u4) + ' ' + esc(r.nombreTit) : ''}</div><div class="l2" style="margin-top:4px">${chipM(r)}${r.en ? ` <small class="aviso">registrado el ${fF(r.en.slice(0, 10))}</small>` : ''}</div>${tieneDoc(r) ? `<div class="l2" style="margin-top:6px">${btnDoc(r)}</div>` : ''}</div>`).join('') || '<p class="aviso">No hay registros con esos filtros.</p>'}`);
   enlazarFiltros(FR, 'fr_', VISTAS.registros);
   document.querySelectorAll('[data-mb]').forEach(x => x.onclick = () => { FR.por = FR.por === x.dataset.mb ? '' : x.dataset.mb; VISTAS.registros() });
   document.querySelectorAll('.item[data-id]').forEach(x => x.onclick = () => { editando = REG.find(r => r.id === x.dataset.id); vista = 'nuevo'; pintar() });
@@ -642,6 +649,26 @@ VISTAS.actividades = function () {
 
 // ----- presupuestos -----
 let presModo = 'gasto', presVerQ = false;
+// presupuestado frente a realizado (sin adelantos de jugadores ni sus devoluciones)
+function datosPvR(t = temp) {
+  const sev = 'sinevento-' + t, X = PRESX[t] || { lineas: [], ingresos: [], quitadas: [] }, { as: AS, M } = matriz(t);
+  const RC = RES_C.filter(c => c !== 'Adelanto jugadores'), real = id => M[id] ? RC.reduce((s, c) => s + (M[id][c] || 0), 0) : 0, prev = id => Object.values(PRES[id] || {}).reduce((s, v) => s + (+v || 0), 0);
+  const acts = AS.filter(a => a.id !== sev && !X.quitadas.includes(a.id)).map(a => ({ n: a.nombre, p: prev(a.id), r: real(a.id) })).filter(x => x.p || x.r);
+  const gen = RC.map(c => ({ n: c, p: X.lineas.filter(l => l.c === c).reduce((s, l) => s + (+l.v || 0), 0), r: M[sev]?.[c] || 0 })).filter(x => x.p || x.r);
+  const ri = REG.filter(r => r.mov === 'ingreso' && tempDe(r.f) === t && !esAdel(r)), ori = {};
+  X.ingresos.forEach(l => { const k = l.o || 'Sin origen'; (ori[k] ??= { n: k, p: 0, r: 0 }).p += +l.v || 0 });
+  ri.forEach(r => { const k = r.prov || 'Sin origen'; (ori[k] ??= { n: k, p: 0, r: 0 }).r += r.total });
+  const ing = Object.values(ori).sort((a, b) => b.p - a.p || b.r - a.r), S = l => l.reduce((s, x) => ({ p: s.p + x.p, r: s.r + x.r }), { p: 0, r: 0 });
+  const G = S([...acts, ...gen]), I = S(ing); return { acts, gen, ing, G, I, quit: AS.filter(a => X.quitadas.includes(a.id)).map(a => a.nombre) };
+}
+function pvrResumen(D) {
+  const pc = D.G.p ? D.G.r / D.G.p * 100 : 0, col = pc > 100 ? 'var(--rojo)' : pc > 85 ? '#e08a00' : 'var(--verde)';
+  return `<table class="pvr" style="width:100%;margin:6px 0"><tr><th></th><th class="n">Presupuestado</th><th class="n">Realizado hasta hoy</th><th class="n">Diferencia</th></tr>
+  <tr><td><b>Ingresos</b></td>${tdn(D.I.p)}${tdn(D.I.r)}<td class="n">${D.I.p - D.I.r > 0 ? 'faltan ' + eur(D.I.p - D.I.r) : D.I.r > D.I.p ? '+' + eur(D.I.r - D.I.p) + ' más' : '—'}</td></tr>
+  <tr><td><b>Gastos</b></td>${tdn(D.G.p)}${tdn(D.G.r)}<td class="n" style="color:${D.G.r > D.G.p ? 'var(--rojo)' : 'inherit'}">${D.G.r > D.G.p ? 'pasados ' + eur(D.G.r - D.G.p) : 'quedan ' + eur(D.G.p - D.G.r)}</td></tr>
+  <tr class="tot"><td><b>Saldo</b></td>${tdn(D.I.p - D.G.p)}${tdn(D.I.r - D.G.r)}<td></td></tr></table>
+  <div class="aviso" style="margin-top:6px">Gasto realizado: <b style="color:${col}">${Math.round(pc)} %</b> del presupuesto</div><div style="height:12px;background:#e3e8f0;border-radius:6px;overflow:hidden;margin:4px 0 10px"><div style="width:${Math.min(100, pc)}%;height:100%;background:${col}"></div></div>`;
+}
 VISTAS.presupuestos = function () {
   const ro = !editable(), sev = 'sinevento-' + temp, X = (PRESX[temp] ??= { lineas: [], ingresos: [], quitadas: [] });
   if (!X.lineas.length && PRES[sev] && Object.values(PRES[sev]).some(v => +v)) X.lineas = Object.entries(PRES[sev]).filter(([, v]) => +v).map(([c, v]) => ({ id: nid(), n: c, c, v: +v }));
@@ -650,10 +677,10 @@ VISTAS.presupuestos = function () {
   const totG = () => as.reduce((s, a) => s + sumA(a.id), 0) + X.lineas.reduce((s, l) => s + (+l.v || 0), 0), totI = () => X.ingresos.reduce((s, l) => s + (+l.v || 0), 0);
   const recibido = o => REG.filter(r => r.mov === 'ingreso' && tempDe(r.f) === temp && r.prov === o && r.moneda === 'EUR').reduce((s, r) => s + r.total, 0);
   const dis = ro ? 'disabled' : '';
-  const resumen = `<div class="kpis" style="margin:6px 0 12px"><div><b id="kI">${eur(totI())}</b><small>Ingresos previstos</small></div><div><b id="kG">${eur(totG())}</b><small>Gastos previstos</small></div><div><b id="kS">${eur(totI() - totG())}</b><small>Saldo previsto</small></div></div>`;
+  const resumen = `<div id="pvrBox">${pvrResumen(datosPvR())}</div><p class="aviso" style="margin-top:0">Realizado = registros de la temporada (sin adelantos de jugadores ni sus devoluciones). Tienes el informe completo en Informes › Presupuesto vs. realizado.</p>`;
   const gastos = `<h3>Gastos por actividad</h3><p class="aviso" style="margin-top:0">Importe previsto de cada actividad por partida. Quita con ✕ las que el club no paga (por ejemplo, las de la RFEDH).</p>
-  ${zoomUI(`<table style="min-width:980px"><tr><th>Actividad</th>${RES_C.map(c => `<th class="n">${c}</th>`).join('')}<th class="n">Total</th></tr>
-  ${as.map(a => { const p = PRES[a.id] || {}; return `<tr><td>${ro ? '' : `<button class="btn sec peq" data-qpres="${a.id}" aria-label="Quitar del presupuesto" title="Quitar esta actividad del presupuesto">✕</button> `}${esc(a.nombre)}</td>${RES_C.map(c => `<td class="n"><input type="number" step="1" data-a="${a.id}" data-c="${c}" value="${p[c] ?? ''}" ${dis} aria-label="${esc(a.nombre)} ${c}"></td>`).join('')}<td class="n" id="pt_${a.id}"></td></tr>` }).join('') || `<tr><td colspan="${RES_C.length + 2}" class="aviso">Ninguna actividad en el presupuesto.</td></tr>`}</table>`)}
+  ${zoomUI(`<table style="min-width:980px"><tr><th>Actividad</th>${RES_C.map(c => `<th class="n">${c}</th>`).join('')}<th class="n">Total</th><th class="n">Realizado</th></tr>
+  ${as.map(a => { const p = PRES[a.id] || {}; return `<tr><td>${ro ? '' : `<button class="btn sec peq" data-qpres="${a.id}" aria-label="Quitar del presupuesto" title="Quitar esta actividad del presupuesto">✕</button> `}${esc(a.nombre)}</td>${RES_C.map(c => `<td class="n"><input type="number" step="1" data-a="${a.id}" data-c="${c}" value="${p[c] ?? ''}" ${dis} aria-label="${esc(a.nombre)} ${c}"></td>`).join('')}<td class="n" id="pt_${a.id}"></td><td class="n" id="pr_${a.id}"></td></tr>` }).join('') || `<tr><td colspan="${RES_C.length + 3}" class="aviso">Ninguna actividad en el presupuesto.</td></tr>`}</table>`)}
   ${quit.length ? `<p style="margin-top:8px"><button class="btn sec peq" id="bVerQ">${presVerQ ? 'Ocultar' : 'Ver'} actividades quitadas (${quit.length})</button></p>${presVerQ ? quit.map(a => `<div class="item"><div class="l1"><span>${esc(a.nombre)}</span>${ro ? '' : `<button class="btn sec peq" data-repres="${a.id}">Volver a incluir</button>`}</div></div>`).join('') : ''}` : ''}
   <h3 style="margin-top:18px">Gastos generales (sin actividad)</h3><p class="aviso" style="margin-top:0">Licencias, material deportivo, reconocimientos médicos, equipaciones… Escribe el concepto, elige la partida y el importe.</p>
   ${X.lineas.map(l => `<div class="g3" style="align-items:end" data-ln="${l.id}"><div><label>Concepto</label><input data-lf="n" value="${esc(l.n)}" ${dis}></div><div><label>Partida</label><select data-lf="c" ${dis}>${RES_C.map(c => opt(c, c, c === l.c)).join('')}</select></div><div style="display:flex;gap:6px"><div style="flex:1"><label>Importe (€)</label><input data-lf="v" type="number" step="1" value="${l.v ?? ''}" ${dis}></div>${ro ? '' : `<button class="btn sec peq" data-qln="${l.id}" aria-label="Quitar" style="align-self:end">✕</button>`}</div></div>`).join('') || '<p class="aviso">Ninguno todavía.</p>'}
@@ -670,9 +697,10 @@ VISTAS.presupuestos = function () {
   document.querySelectorAll('[data-pm]').forEach(b => b.onclick = () => { presModo = b.dataset.pm; VISTAS.presupuestos() });
   let tG;
   const guardarYa = () => { const acts = {}; as.forEach(a => { if (PRES[a.id]) acts[a.id] = PRES[a.id] }); const ag = {}; X.lineas.forEach(l => { if (+l.v) ag[l.c] = (ag[l.c] || 0) + +l.v }); if (Object.keys(ag).length) { PRES[sev] = ag; acts[sev] = ag } else delete PRES[sev]; return G('presupuestos', { id: temp, acts, lineas: X.lineas, ingresos: X.ingresos, quitadas: X.quitadas }) };
-  const prog = () => { clearTimeout(tG); tG = setTimeout(guardarYa, 800); $('kI').textContent = eur(totI()); $('kG').textContent = eur(totG()); $('kS').textContent = eur(totI() - totG()) };
+  const prog = () => { clearTimeout(tG); tG = setTimeout(guardarYa, 800); $('pvrBox').innerHTML = pvrResumen(datosPvR()) };
   if (presModo === 'gasto') {
-    const sum = () => { as.forEach(a => $('pt_' + a.id).textContent = eur(sumA(a.id))) }; sum();
+    const { M } = matriz(temp), realA = id => M[id] ? RES_C.filter(c => c !== 'Adelanto jugadores').reduce((s, c) => s + (M[id][c] || 0), 0) : 0;
+    const sum = () => { as.forEach(a => { const p = sumA(a.id), r = realA(a.id); $('pt_' + a.id).textContent = eur(p); $('pr_' + a.id).innerHTML = r ? `<span style="color:${p && r > p ? 'var(--rojo)' : 'inherit'}">${eur(r)}${p ? ` <small>(${Math.round(r / p * 100)} %)</small>` : ''}${p && r > p ? ' ⚠️' : ''}</span>` : '—' }) }; sum();
     document.querySelectorAll('input[data-a]').forEach(i => i.oninput = () => { (PRES[i.dataset.a] ??= {})[i.dataset.c] = parseFloat(i.value) || 0; sum(); prog() });
     document.querySelectorAll('[data-qpres]').forEach(b => b.onclick = async () => { const id = b.dataset.qpres; if (!await confirmar(`¿Quitar «${esc(actN(id))}» del presupuesto? Se borran sus importes previstos (la actividad y sus gastos reales no se tocan).`, 'Quitar', 'Cancelar', 'rojo')) return; delete PRES[id]; X.quitadas.push(id); await guardarYa(); VISTAS.presupuestos() });
     document.querySelectorAll('[data-repres]').forEach(b => b.onclick = async () => { X.quitadas = X.quitadas.filter(x => x !== b.dataset.repres); await guardarYa(); VISTAS.presupuestos() });
@@ -790,9 +818,11 @@ function movsCuenta() {
 VISTAS.conciliar = function () {
   V(`<div class="card"><h2>Conciliación</h2><p class="aviso" style="margin-top:0">Importa el extracto del Banco Sabadell de la <b>cuenta</b> (Excel, CSV o el PDF de la banca online) o de una <b>tarjeta</b> (Excel o CSV): la app reconoce cuál es. Se comparan los registros sin conciliar por importe (±${CFG.conc.tol} €), fecha de pago (±${CFG.conc.dias} días), proveedor y tarjeta. Las tarjetas de crédito se cuadran con su cargo mensual del día 5.</p>
   <label class="btn" style="margin-top:6px;color:#fff">Elegir extracto<input type="file" id="iExt" accept=".xls,.xlsx,.csv,.pdf,application/pdf" class="oculto"></label>
-  <div id="cajaMapa"></div></div><div id="resC"></div>`);
+  <div id="cajaMapa"></div></div><div id="resC"></div>
+  <div class="card"><h3>Historial de conciliaciones</h3><div id="histC"><p class="aviso">Cargando…</p></div><div id="histInf"></div></div>`);
+  pintarHistConc();
   $('iExt').onchange = async e => {
-    const f = e.target.files[0]; if (!f) return;
+    const f = e.target.files[0]; if (!f) return; if (!await puedeSalir()) { e.target.value = ''; return }
     try {
       if (esPDF(f)) {
         toast('Leyendo el PDF…'); const P = await pdfAFilas(f); EXT = leerExtracto(P.filas, f.name);
@@ -805,6 +835,13 @@ VISTAS.conciliar = function () {
   };
   if (EXT) mostrarMapa();
 };
+async function pintarHistConc() {
+  let L = [...CONC_HIST]; if (!DEMO) { try { L = (await lista('historial')).filter(h => h.tipo === 'conc') } catch (e) { } }
+  L = [...new Map(L.map(h => [h.id, h])).values()].sort((a, b) => b.f.localeCompare(a.f)).slice(0, 40); if (!$('histC')) return;
+  $('histC').innerHTML = L.length ? L.map(h => `<div class="item"><div class="l1"><span>${esc(h.archivo || 'Extracto')}</span><button class="btn sec peq" data-hc="${h.id}">Ver informe</button></div><div class="l2">${new Date(h.f).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' })} · ${esc(h.por)} · ${esc(h.tipoExt === 'tarjeta' ? 'Tarjeta ···' + h.u4 : 'Cuenta')}</div><div class="l2"><span class="chip ok">${h.nC} conciliados</span> <span class="chip pend">${h.nR} registros sin conciliar</span> <span class="chip mal">${h.nB} del banco sin registro</span></div></div>`).join('') : '<p class="aviso">Todavía no hay conciliaciones guardadas. Aparecerán aquí cada vez que alguien pulse «Guardar conciliación» o empareje a mano.</p>';
+  document.querySelectorAll('[data-hc]').forEach(b => b.onclick = () => { const h = L.find(x => x.id === b.dataset.hc); if (h?.html) mostrarInforme($('histInf'), h.nom || 'Conciliación', h.html); else toast('Este registro no tiene informe guardado') });
+}
+async function guardarHistConc(I) { if (!I) return; const h = { id: nid(), tipo: 'conc', f: new Date().toISOString(), por: usuario.nombre, que: `Conciliación ${EXT?.nombre || ''}: ${I.nC} conciliados`, archivo: EXT?.nombre || '', tipoExt: EXT?.tipo || '', u4: EXT?.u4 || '', nom: I.nom, nC: I.nC, nR: I.nR, nB: I.nB, html: I.html.length < 700000 ? I.html : '' }; CONC_HIST.push(h); await G('historial', h); pintarHistConc() }
 function mostrarMapa() {
   if (EXT.tipo === 'tarjeta') { $('cajaMapa').innerHTML = `<p class="aviso">${esc(EXT.nombre)}: extracto de <b>tarjeta ···${esc(EXT.u4)}</b> (${esc(EXT.titular)}), ${EXT.movs.length} compras.</p><button class="btn ancho" id="bCon" style="width:100%">Conciliar</button>`; $('bCon').onclick = concTarjeta; return }
   const busca = re => EXT.cab.findIndex(c => re.test(nT(c))); const sel = (id, idx) => `<select id="${id}">${EXT.cab.map((c, i) => opt(String(i), c, i === idx)).join('')}</select>`;
@@ -934,9 +971,11 @@ function concCuenta() {
     ${F4.length ? `<h3>4. Tarjeta personal · pendiente de reintegro</h3>${tablaInf('Reintegros', ['Fecha', 'Proveedor', 'Concepto', 'Actividad', 'Titular', 'Importe'], F4)}` : ''}
     ${F6.length ? `<h3>Compras anuladas</h3>${tablaInf('Compras anuladas', ['Fecha compra', 'Concepto', 'Fecha anulación', 'Aviso', 'Importe'], F6, false)}` : ''}
     ${F5.length ? `<h3>${F4.length ? 5 : 4}. Ya conciliados anteriormente</h3>${tablaInf('Ya conciliados', ['Fecha', 'Concepto banco', 'Registro(s)', 'Conciliado por', 'Importe'], F5)}` : ''}`;
-    mostrarInforme($('infCaja'), nom, html);
+    mostrarInforme($('infCaja'), nom, html); return { nom, html, nC: F1.length, nR: F2.length, nB: F3.length };
   };
   $('bInfC').onclick = () => informe(guardadoC);
+  let histHecho = false;
+  salirGuard = { msg: 'Hay emparejamientos propuestos que <b>no has guardado</b>. Si sales ahora no quedarán conciliados. Pulsa «Quedarme» y luego «Guardar conciliación de los marcados».', pendiente: () => !guardadoC && (pares.length + grupos.filter(g => g.ok).length) > 0, alSalir: async () => { if (!histHecho && manual.length) { histHecho = true; await guardarHistConc(informe(true)) } } };
   document.querySelectorAll('#resC input[data-p],#resC input[data-g]').forEach(x => x.onchange = abrirManual);
   abrirManual();
   if ($('bGC')) $('bGC').onclick = async () => {
@@ -944,7 +983,7 @@ function concCuenta() {
     for (const x of document.querySelectorAll('#resC input[data-p]:checked')) { const p = pares[+x.dataset.p]; p.r.estado = 'conciliado'; p.r.cbanco = datosConc(p.m, Math.abs(p.m.i)); await G('registros', p.r); n++ }
     for (const x of document.querySelectorAll('#resC input[data-g]:checked')) { const g = grupos[+x.dataset.g]; for (const r of g.cs) { r.estado = 'conciliado'; r.cbanco = datosConc(g.m, r.total, { liquidacion: Math.abs(g.m.i), ...(r.cbanco?.via ? { tarjeta: r.cbanco.via } : {}) }); await G('registros', r); n++ } }
     guardadoC = true; document.querySelectorAll('#resC input[data-p],#resC input[data-g]').forEach(x => x.disabled = true);
-    toast(`${n} registro(s) conciliados`); $('bGC').textContent = 'Guardado ✓'; $('bInfC').textContent = 'Ver informe'; abrirManual(); informe(true);
+    toast(`${n} registro(s) conciliados`); $('bGC').textContent = 'Guardado ✓'; $('bInfC').textContent = 'Ver informe'; abrirManual(); histHecho = true; await guardarHistConc(informe(true));
   };
 }
 function concTarjeta() {
@@ -987,28 +1026,40 @@ function concTarjeta() {
     <h3>2. Tickets de la app no conciliados</h3>${tablaInf('Tickets sin conciliar', ['Fecha', 'Proveedor', 'Concepto', 'Actividad', 'Motivo', 'Importe'], F2)}
     <h3>3. Compras del extracto no conciliadas</h3>${tablaInf('Compras sin ticket', ['Fecha', 'Comercio', 'Localidad', 'Motivo', 'Importe'], F3)}
     <h3>4. Liquidación mensual</h3>${tablaInf('Liquidación', ['Compras de', 'Se carga en cuenta', 'Total'], Object.entries(meses).sort().map(([k, v]) => [nm(k), 'día 5 de ' + nm(mesSig(k)), -v]))}`;
-    mostrarInforme($('infCaja'), nom, html);
+    mostrarInforme($('infCaja'), nom, html); return { nom, html, nC: F1.length, nR: F2.length, nB: F3.length };
   };
   $('bInfC').onclick = () => informe(guardadoT);
+  let histHecho = false;
+  salirGuard = { msg: 'Hay emparejamientos propuestos que <b>no has guardado</b>. Si sales ahora no quedarán conciliados. Pulsa «Quedarme» y luego «Guardar conciliación de los marcados».', pendiente: () => !guardadoT && pares.length > 0, alSalir: async () => { if (!histHecho && manual.length) { histHecho = true; await guardarHistConc(informe(true)) } } };
   document.querySelectorAll('#resC input[data-t]').forEach(x => x.onchange = abrirManual);
   abrirManual();
-  if ($('bGT')) $('bGT').onclick = async () => { $('bGT').disabled = true; let n = 0; for (const x of document.querySelectorAll('#resC input[data-t]:checked')) { const p = pares[+x.dataset.t]; p.r.estado = 'conciliado'; p.r.cbanco = datosConc({ f: p.t.f, c: p.t.c, l: p.t.l }, p.t.i, { via: 'tarjeta ···' + EXT.u4 }); await G('registros', p.r); n++ } guardadoT = true; document.querySelectorAll('#resC input[data-t]').forEach(x => x.disabled = true); toast(`${n} registro(s) conciliados`); $('bGT').textContent = 'Guardado ✓'; $('bInfC').textContent = 'Ver informe'; abrirManual(); informe(true) };
+  if ($('bGT')) $('bGT').onclick = async () => { $('bGT').disabled = true; let n = 0; for (const x of document.querySelectorAll('#resC input[data-t]:checked')) { const p = pares[+x.dataset.t]; p.r.estado = 'conciliado'; p.r.cbanco = datosConc({ f: p.t.f, c: p.t.c, l: p.t.l }, p.t.i, { via: 'tarjeta ···' + EXT.u4 }); await G('registros', p.r); n++ } guardadoT = true; document.querySelectorAll('#resC input[data-t]').forEach(x => x.disabled = true); toast(`${n} registro(s) conciliados`); $('bGT').textContent = 'Guardado ✓'; $('bInfC').textContent = 'Ver informe'; abrirManual(); histHecho = true; await guardarHistConc(informe(true)) };
 }
 
 // ============================================================
 //  INFORMES
 // ============================================================
-const INF = [['regs', 'Informe de registros', 'Todos los registros con filtros y por miembro · PDF, Excel y CSV'], ['conc', 'Comparativa Sabadell vs. relación de gastos', 'Encontrados y no encontrados'], ['rpmd', 'Relación de gastos · PMD', 'Temporada PMD (septiembre–agosto)'], ['rgv', 'Relación de gastos · Gobierno Vasco', 'Anexo II · año natural'], ['bpmd', 'Balance ingresos y gastos · PMD', 'Base, IVA y total por partida'], ['bgv', 'Balance · Gobierno Vasco', 'Anexo I · presupuestado, realizado y justificado'], ['bkir', 'Balance · Kirolgi', 'Bilingüe euskera / castellano'], ['res', 'Resumen detallado de gastos', 'Realizado, presupuesto y seguimiento'], ['vis', 'Informe económico de temporada', 'Gráficas para junta y asamblea']];
+const INF = [['regs', 'Informe de registros', 'Todos los registros con filtros y por miembro · PDF, Excel y CSV'], ['conc', 'Comparativa Sabadell vs. relación de gastos', 'Encontrados y no encontrados'], ['rpmd', 'Relación de gastos · PMD', 'Temporada PMD (septiembre–agosto)'], ['rgv', 'Relación de gastos · Gobierno Vasco', 'Anexo II · año natural'], ['bpmd', 'Balance ingresos y gastos · PMD', 'Base, IVA y total por partida'], ['bgv', 'Balance · Gobierno Vasco', 'Anexo I · presupuestado, realizado y justificado'], ['bkir', 'Balance · Kirolgi', 'Bilingüe euskera / castellano'], ['res', 'Resumen detallado de gastos', 'Realizado, presupuesto y seguimiento'], ['vis', 'Informe económico de temporada', 'Gráficas para junta y asamblea'], ['pvr', 'Presupuesto vs. realizado', 'Cómo vamos respecto al presupuesto: ingresos, gastos y saldo']];
 let resModo = 'seguimiento', GVS = null;
 const gastos = f => REG.filter(r => r.mov === 'gasto' && f(r)), ingresos = f => REG.filter(r => r.mov === 'ingreso' && f(r));
 const deTemp = r => tempDe(r.f) === temp;
+function iPVR() {
+  const D = datosPvR(), fila = x => [x.n, x.p, x.r, x.p ? Math.round(x.r / x.p * 100) + ' %' : '—', r2(x.p - x.r)];
+  const tb = (hoja, t, L, lbl) => L.length ? `<table data-hoja="${hoja}"><tr><th>${t}</th><th class="n">Presupuestado</th><th class="n">${lbl}</th><th class="n">%</th><th class="n">Diferencia</th></tr>${L.map(x => `<tr${x.p && x.r > x.p && lbl === 'Realizado' ? ' style="color:#c62828"' : ''}><td>${esc(x.n)}${x.p && x.r > x.p && lbl === 'Realizado' ? ' ⚠️' : ''}</td>${tdn(x.p)}${tdn(x.r)}<td class="n">${x.p ? Math.round(x.r / x.p * 100) + ' %' : '—'}</td>${tdn(x.p - x.r)}</tr>`).join('')}<tr class="tot"><td>Total</td>${tdn(L.reduce((s, x) => s + x.p, 0))}${tdn(L.reduce((s, x) => s + x.r, 0))}<td></td>${tdn(L.reduce((s, x) => s + x.p - x.r, 0))}</tr></table>` : '<p class="aviso">Sin datos.</p>';
+  return `<div class="rep">${cab('Presupuesto vs. realizado', 'Temporada ' + temp + ' · a ' + fF(HOY))}
+  <h3>Resumen</h3>${pvrResumen(D)}
+  <h3>Gastos por actividad</h3>${tb('Actividades', 'Actividad', D.acts, 'Realizado')}
+  <h3>Gastos generales (sin actividad)</h3>${tb('Gastos generales', 'Partida', D.gen, 'Realizado')}
+  <h3>Ingresos por origen</h3>${tb('Ingresos', 'Origen', D.ing, 'Recibido')}
+  <p class="aviso">Realizado = registros de la temporada, sin adelantos de jugadores ni sus devoluciones.${D.quit.length ? ' Actividades fuera del presupuesto (no se cuentan): ' + D.quit.map(esc).join(', ') + '.' : ''}</p></div>`;
+}
 VISTAS.informes = function () {
   if (!infSel) {
     V(`<div class="card"><h2>Extracciones</h2><p class="aviso" style="margin-top:0">Todas se descargan en PDF y en Excel. Temporada seleccionada: <b>${temp}</b>.</p><div class="exp">${INF.map(([k, t, s]) => `<div class="item click" data-inf="${k}"><b>${t}</b><div class="l2">${s}</div></div>`).join('')}</div></div>`);
     document.querySelectorAll('[data-inf]').forEach(x => x.onclick = async () => { infSel = x.dataset.inf; if (infSel === 'rgv' || infSel === 'bgv') { if (!await prepararGV(infSel === 'bgv')) { infSel = null; return } } VISTAS.informes() }); return
   }
   if (infSel === 'regs') return vistaInfRegs();
-  const F = { conc: iConc, rpmd: iRPMD, rgv: iRGV, bpmd: iBPMD, bgv: iBGV, bkir: iBKIR, res: iRES, vis: iVIS }[infSel]; const html = F();
+  const F = { conc: iConc, rpmd: iRPMD, rgv: iRGV, bpmd: iBPMD, bgv: iBGV, bkir: iBKIR, res: iRES, vis: iVIS, pvr: iPVR }[infSel]; const html = F();
   const nombre = INF.find(x => x[0] === infSel)[1] + ' ' + (infSel === 'rgv' || infSel === 'bgv' ? GVS.anio : temp);
   V(`<button class="btn sec peq" id="bVol" style="margin-bottom:10px">‹ Extracciones</button>${zoomUI(html, botonesExp())}`);
   initZoom('inf_' + infSel); enlazarExp(nombre, !['vis'].includes(infSel));
@@ -1064,7 +1115,7 @@ function csvRegs(l, nombre) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'text/csv;charset=utf-8' })); a.download = nombre.replace(/[^\w\- ]+/g, '_') + '.csv'; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove() }, 2000);
 }
 function vistaInfRegs() {
-  const l = filtrarRegs(FI).sort((a, b) => a.f.localeCompare(b.f)), nombre = `Informe de registros ${temp}${FI.por ? ' ' + colorM(FI.por).nombre : ''}`;
+  const l = filtrarRegs(FI).sort((a, b) => fPago(a).localeCompare(fPago(b))), nombre = `Informe de registros ${temp}${FI.por ? ' ' + colorM(FI.por).nombre : ''}`;
   V(`<button class="btn sec peq" id="bVol" style="margin-bottom:10px">‹ Extracciones</button><div class="card"><h3 style="margin-top:0">Filtros del informe</h3>${filtrosHTML(FI, 'fi_')}</div>
   ${zoomUI(htmlInfRegs(l), '<button class="btn peq" id="bRPDF">PDF</button><button class="btn peq verde" id="bRXLS">Excel</button><button class="btn peq sec" id="bRCSV">CSV</button>')}`);
   initZoom('inf_regs'); enlazarFiltros(FI, 'fi_', vistaInfRegs);
