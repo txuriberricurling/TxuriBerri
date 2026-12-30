@@ -865,25 +865,25 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 </style>`);
 // izq/der: [{ k, f, t, sub, imp (con signo), obj }]  · izquierda: varios · derecha: uno
 function emparejar(caja, izq, der, tituloD, guardarPar) {
-  const selI = new Set(); let selD = null; izq.forEach(x => x.k = String(x.k)); der.forEach(x => x.k = String(x.k));
+  const selI = new Set(), selD = new Set(); izq.forEach(x => x.k = String(x.k)); der.forEach(x => x.k = String(x.k));
   const it = (x, lado, sel) => `<button type="button" class="emp ${lado === 'ei' ? 'izq' : ''}${sel ? ' sel' : ''}" data-${lado}="${esc(x.k)}"><span class="ef">${fF(x.f)}${sel ? ' · ✓' : ''}</span><b>${esc(x.t)}</b>${x.sub ? `<small>${esc(x.sub)}</small>` : ''}<span class="ei" style="color:${x.imp < 0 ? 'var(--rojo)' : 'var(--verde)'}">${eur(x.imp)}</span></button>`;
   const pinta = () => {
-    const vi = izq.filter(x => !x.hecho), vd = der.filter(x => !x.hecho), si = vi.filter(x => selI.has(x.k)), sd = vd.find(x => x.k === selD);
+    const vi = izq.filter(x => !x.hecho), vd = der.filter(x => !x.hecho), si = vi.filter(x => selI.has(x.k)), sds = vd.filter(x => selD.has(x.k)), sd = sds.length ? { f: sds[0].f, t: sds.map(x => x.t).join(' + '), imp: r2(sds.reduce((s, x) => s + x.imp, 0)) } : null;
     const sumI = r2(si.reduce((s, x) => s + x.imp, 0)), dif = sd ? r2(sumI - sd.imp) : 0, cuadra = Math.abs(dif) <= CFG.conc.tol;
     if (!vi.length && !vd.length) { caja.innerHTML = '<p class="aviso">No queda nada por emparejar. ✓</p>'; return }
-    caja.innerHTML = `<div class="empg"><div class="empcol"><h4>Registros de la app (${vi.length})</h4>${vi.map(x => it(x, 'ei', selI.has(x.k))).join('') || '<p class="aviso">Ninguno</p>'}</div><div class="empcol"><h4>${esc(tituloD)} (${vd.length})</h4>${vd.map(x => it(x, 'ed', x.k === selD)).join('') || '<p class="aviso">Ninguno</p>'}</div></div>
-    <div class="empbar"><span>${si.length || sd ? `${si.length} registro(s): <b>${eur(sumI)}</b> ↔ ${sd ? `<b>${eur(sd.imp)}</b>` : '<i>elige uno a la derecha</i>'}${sd && si.length ? `<br>Diferencia: <b style="color:${cuadra ? 'var(--verde)' : 'var(--rojo)'}">${eur(dif)}</b>${cuadra ? ' ✓' : ''}` : ''}` : 'Toca uno o varios registros a la izquierda y un movimiento a la derecha.'}</span>${si.length || sd ? '<button class="btn sec peq" id="bEmpX">Limpiar</button>' : ''}<button class="btn verde peq" id="bEmp" ${si.length && sd ? '' : 'disabled'}>Conciliar</button></div>`;
+    caja.innerHTML = `<div class="empg"><div class="empcol"><h4>Registros de la app (${vi.length})</h4>${vi.map(x => it(x, 'ei', selI.has(x.k))).join('') || '<p class="aviso">Ninguno</p>'}</div><div class="empcol"><h4>${esc(tituloD)} (${vd.length})</h4>${vd.map(x => it(x, 'ed', selD.has(x.k))).join('') || '<p class="aviso">Ninguno</p>'}</div></div>
+    <div class="empbar"><span>${si.length || sd ? `${si.length} registro(s): <b>${eur(sumI)}</b> ↔ ${sd ? `${sds.length} movimiento(s): <b>${eur(sd.imp)}</b>` : '<i>elige uno o varios a la derecha</i>'}${sd && si.length ? `<br>Diferencia: <b style="color:${cuadra ? 'var(--verde)' : 'var(--rojo)'}">${eur(dif)}</b>${cuadra ? ' ✓' : ''}` : ''}` : 'Toca uno o varios registros a la izquierda y uno o varios movimientos a la derecha.'}</span>${si.length || sd ? '<button class="btn sec peq" id="bEmpX">Limpiar</button>' : ''}<button class="btn verde peq" id="bEmp" ${si.length && sd ? '' : 'disabled'}>Conciliar</button></div>`;
     caja.querySelectorAll('[data-ei]').forEach(b => b.onclick = () => { const k = b.dataset.ei; selI.has(k) ? selI.delete(k) : selI.add(k); pinta() });
-    caja.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => { selD = selD === b.dataset.ed ? null : b.dataset.ed; pinta() });
-    if ($('bEmpX')) $('bEmpX').onclick = () => { selI.clear(); selD = null; pinta() };
+    caja.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => { const k = b.dataset.ed; selD.has(k) ? selD.delete(k) : selD.add(k); pinta() });
+    if ($('bEmpX')) $('bEmpX').onclick = () => { selI.clear(); selD.clear(); pinta() };
     $('bEmp').onclick = async () => {
-      const signo = si.some(x => Math.sign(x.imp) !== Math.sign(sd.imp));
-      const tabla = `<table class="dlgT">${si.map(x => `<tr><td>${fF(x.f)}</td><td>${esc(x.t)}</td><td class="n">${eur(x.imp)}</td></tr>`).join('')}<tr><td colspan="3" style="text-align:center">↕</td></tr><tr><td>${fF(sd.f)}</td><td>${esc(sd.t)}</td><td class="n">${eur(sd.imp)}</td></tr></table>`;
+      const signo = si.some(x => sds.some(d => Math.sign(x.imp) !== Math.sign(d.imp)));
+      const tabla = `<table class="dlgT">${si.map(x => `<tr><td>${fF(x.f)}</td><td>${esc(x.t)}</td><td class="n">${eur(x.imp)}</td></tr>`).join('')}<tr><td colspan="3" style="text-align:center">↕</td></tr>${sds.map(x => `<tr><td>${fF(x.f)}</td><td>${esc(x.t)}</td><td class="n">${eur(x.imp)}</td></tr>`).join('')}</table>`;
       const av = [cuadra ? '' : `⚠ Los importes no coinciden: diferencia de <b>${eur(dif)}</b>.`, signo ? '⚠ Uno es un cobro y el otro un pago.' : '', Math.abs(dd(si[0].f, sd.f)) > CFG.conc.dias ? `⚠ Hay más de ${CFG.conc.dias} días entre las fechas.` : ''].filter(Boolean);
       if (!await dialogo(`<p><b>¿Conciliar a mano?</b></p>${tabla}${av.length ? `<p style="color:var(--rojo)">${av.join('<br>')}</p>` : ''}`, [{ t: 'Cancelar', c: 'sec', v: false }, { t: 'Sí, conciliar', v: true }])) return;
-      if (!await confirmar(`Segunda confirmación: ${si.length === 1 ? 'el registro quedará conciliado' : `los ${si.length} registros quedarán conciliados`} con ese movimiento${av.length ? ', <b>aunque no cuadre</b>' : ''}. ¿Confirmas?`, 'Confirmar', 'Cancelar', av.length ? 'rojo' : 'verde')) return;
+      if (!await confirmar(`Segunda confirmación: ${si.length === 1 ? 'el registro quedará conciliado' : `los ${si.length} registros quedarán conciliados`} con ${sds.length === 1 ? 'ese movimiento' : `esos ${sds.length} movimientos`}${av.length ? ', <b>aunque no cuadre</b>' : ''}. ¿Confirmas?`, 'Confirmar', 'Cancelar', av.length ? 'rojo' : 'verde')) return;
       $('bEmp').disabled = true;
-      try { await guardarPar(si.map(x => x.obj), sd.obj); si.forEach(x => x.hecho = true); sd.hecho = true; selI.clear(); selD = null; toast('Conciliado a mano ✓'); pinta() } catch (e) { fallo(e); pinta() }
+      try { await guardarPar(si.map(x => x.obj), sds.map(x => x.obj)); si.forEach(x => x.hecho = true); sds.forEach(x => x.hecho = true); selI.clear(); selD.clear(); toast('Conciliado a mano ✓'); pinta() } catch (e) { fallo(e); pinta() }
     };
   };
   pinta();
@@ -939,14 +939,15 @@ function concCuenta() {
   <div class="card"><h3>Movimientos del banco sin justificante</h3>${sinM.map(m => `<div class="item">${lm(m)}</div>`).join('') || '<p class="aviso">Ninguno.</p>'}</div>
   ${antes.length ? `<div class="card"><h3>Ya conciliados anteriormente (${antes.length})</h3><p class="aviso" style="margin-top:0">Movimientos de este extracto que ya se conciliaron en otra ocasión.</p></div>` : ''}
   <div class="card"><h3>Informe de la conciliación</h3><p class="aviso" style="margin-top:0">Conciliados, registros sin conciliar y movimientos del banco sin justificante, en PDF, HTML o Excel. Se genera solo al guardar; también puedes verlo antes.</p><button class="btn sec" id="bInfC" style="width:100%">Ver informe${pares.length + ok.length ? ' (propuesta sin guardar)' : ''}</button><div id="infCaja"></div></div>
-  <div class="card" id="cardEmp"><h3>Emparejar a mano</h3><p class="aviso" style="margin-top:0">Para lo que no se ha conciliado solo: toca uno o varios registros a la izquierda (por ejemplo, todas las compras de una tarjeta) y el movimiento del banco a la derecha. Se pide confirmación dos veces.</p><div id="empCaja"></div></div>`;
+  <div class="card" id="cardEmp"><h3>Emparejar a mano</h3><p class="aviso" style="margin-top:0">Para lo que no se ha conciliado solo: toca uno o varios registros a la izquierda (por ejemplo, todas las compras de una tarjeta) y uno o varios movimientos del banco a la derecha (por ejemplo, un pago hecho en dos cargos). Se pide confirmación dos veces.</p><div id="empCaja"></div></div>`;
   const abrirManual = () => {
     const selP = new Set([...document.querySelectorAll('#resC input[data-p]:checked')].map(x => +x.dataset.p)), selG = new Set([...document.querySelectorAll('#resC input[data-g]:checked')].map(x => +x.dataset.g));
     const vis = new Set(), Rs = [...sinR, ...pares.filter((p, i) => !selP.has(i)).map(p => p.r), ...grupos.filter((g, i) => !(g.ok && selG.has(i))).flatMap(g => g.cs), ...pend.filter(r => !usR.has(r.id) && (r.fp || r.f) > hasta && dd(r.fp || r.f, hasta) <= CFG.conc.dias)].filter(r => !manR.has(r.id) && !vis.has(r.id) && vis.add(r.id)).sort((a, b) => (a.fp || a.f).localeCompare(b.fp || b.f));
     const Ms = [...sinM, ...pares.filter((p, i) => !selP.has(i)).map(p => p.m), ...grupos.filter((g, i) => !(g.ok && selG.has(i))).map(g => g.m)].filter(m => !manM.has(m.k)).sort((a, b) => a.f.localeCompare(b.f));
-    emparejar($('empCaja'), Rs.map(r => ({ k: r.id, f: r.fp || r.f, t: r.marca || r.prov, sub: `${r.conc}${r.u4 ? ' · ···' + r.u4 : ''}${r.estado === 'conciliado' ? ' · ya con tarjeta' : ''}`, imp: r.mov === 'ingreso' ? r.total : -r.total, obj: r })), Ms.map(m => ({ k: m.k, f: m.f, t: m.c, sub: m.m || '', imp: m.i, obj: m })), 'Movimientos del banco', async (rs, m) => {
+    emparejar($('empCaja'), Rs.map(r => ({ k: r.id, f: r.fp || r.f, t: r.marca || r.prov, sub: `${r.conc}${r.u4 ? ' · ···' + r.u4 : ''}${r.estado === 'conciliado' ? ' · ya con tarjeta' : ''}`, imp: r.mov === 'ingreso' ? r.total : -r.total, obj: r })), Ms.map(m => ({ k: m.k, f: m.f, t: m.c, sub: m.m || '', imp: m.i, obj: m })), 'Movimientos del banco', async (rs, ms) => {
+      const m = ms.length === 1 ? ms[0] : { ...ms[0], c: ms.map(x => x.c).join(' + '), i: r2(ms.reduce((s, x) => s + x.i, 0)), m: ms.map(x => x.m).filter(Boolean).join(' + ') };
       for (const r of rs) { const via = r.cbanco?.via; r.estado = 'conciliado'; r.cbanco = datosConc(m, rs.length > 1 ? r.total : Math.abs(m.i), { manual: true, ...(rs.length > 1 ? { liquidacion: Math.abs(m.i) } : {}), ...(via ? { tarjeta: via } : {}) }); await guardar('registros', r); manR.add(r.id) }
-      manM.add(m.k); manual.push({ rs, m }); if ($('infCaja').innerHTML) informe(guardadoC);
+      ms.forEach(x => manM.add(x.k)); manual.push({ rs, m }); if ($('infCaja').innerHTML) informe(guardadoC);
     });
   };
   const informe = guardado => {
@@ -1001,15 +1002,16 @@ function concTarjeta() {
   ${pares.length ? '<button class="btn verde" style="width:100%" id="bGT">Guardar conciliación de los marcados</button>' : ''}</div>
   ${sinR.length ? `<div class="card"><h3>Tickets con esta tarjeta que no aparecen en el extracto</h3>${sinR.map(r => `<div class="item">${esc(r.marca || r.prov)} · ${eur(r.total, r.moneda)} · ${fF(r.f)} ${btnDoc(r)}</div>`).join('')}</div>` : ''}
   <div class="card"><h3>Informe de la conciliación</h3><p class="aviso" style="margin-top:0">Conciliados, tickets sin compra y compras sin ticket, en PDF, HTML o Excel. Se genera solo al guardar; también puedes verlo antes.</p><button class="btn sec" id="bInfC" style="width:100%">Ver informe${pares.length ? ' (propuesta sin guardar)' : ''}</button><div id="infCaja"></div></div>
-  <div class="card"><h3>Emparejar a mano</h3><p class="aviso" style="margin-top:0">Para lo que no se ha conciliado solo: toca el ticket (o varios) a la izquierda y la compra de la tarjeta a la derecha. Se pide confirmación dos veces.</p><div id="empCaja"></div></div>`;
+  <div class="card"><h3>Emparejar a mano</h3><p class="aviso" style="margin-top:0">Para lo que no se ha conciliado solo: toca el ticket (o varios) a la izquierda y la compra (o varias) de la tarjeta a la derecha. Se pide confirmación dos veces.</p><div id="empCaja"></div></div>`;
   const manual = [], manR = new Set(), manT = new Set(); let guardadoT = false;
   const abrirManual = () => {
     const sel = new Set([...document.querySelectorAll('#resC input[data-t]:checked')].map(x => +x.dataset.t));
     const Rs = [...sinR.filter(r => r.estado !== 'conciliado'), ...pares.filter((p, i) => !sel.has(i)).map(p => p.r)].filter(r => !manR.has(r.id)).sort((a, b) => (a.fp || a.f).localeCompare(b.fp || b.f));
     const Ts = [...sinT, ...pares.filter((p, i) => !sel.has(i)).map(p => p.t)].filter(t => !manT.has(t)).sort((a, b) => a.f.localeCompare(b.f));
-    emparejar($('empCaja'), Rs.map(r => ({ k: r.id, f: r.fp || r.f, t: r.marca || r.prov, sub: r.conc, imp: -r.total, obj: r })), Ts.map(t => ({ k: 't' + EXT.movs.indexOf(t), f: t.f, t: t.c, sub: `${t.l || ''}${t.aut ? ' · AUT' : ''}`, imp: -t.i, obj: t })), 'Compras de la tarjeta', async (rs, t) => {
+    emparejar($('empCaja'), Rs.map(r => ({ k: r.id, f: r.fp || r.f, t: r.marca || r.prov, sub: r.conc, imp: -r.total, obj: r })), Ts.map(t => ({ k: 't' + EXT.movs.indexOf(t), f: t.f, t: t.c, sub: `${t.l || ''}${t.aut ? ' · AUT' : ''}`, imp: -t.i, obj: t })), 'Compras de la tarjeta', async (rs, ts) => {
+      const t = ts.length === 1 ? ts[0] : { ...ts[0], c: ts.map(x => x.c).join(' + '), l: ts.map(x => x.l).filter(Boolean).join(' + '), i: r2(ts.reduce((s, x) => s + x.i, 0)) };
       for (const r of rs) { r.estado = 'conciliado'; r.cbanco = datosConc({ f: t.f, c: t.c, l: t.l }, rs.length > 1 ? r.total : t.i, { via: 'tarjeta ···' + EXT.u4, manual: true }); await guardar('registros', r); manR.add(r.id) }
-      manT.add(t); manual.push({ rs, t }); if ($('infCaja').innerHTML) informe(guardadoT);
+      ts.forEach(x => manT.add(x)); manual.push({ rs, t }); if ($('infCaja').innerHTML) informe(guardadoT);
     });
   };
   const informe = guardado => {
